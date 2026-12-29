@@ -1,0 +1,340 @@
+{
+ "/subscriptions/00000000-0000-0000-0000-000000000001/providers/Microsoft.Storage/storageAccounts": {
+  "value": [
+   {
+    "id": "/subscriptions/00000000-0000-0000-0000-000000000001/resourceGroups/rg-app/providers/Microsoft.Storage/storageAccounts/stopen",
+    "name": "stopen",
+    "type": "Microsoft.Storage/storageAccounts",
+    "location": "westeurope",
+    "tags": {
+     "data-classification": "confidential"
+    },
+    "sku": {
+     "name": "Standard_LRS"
+    },
+    "kind": "StorageV2",
+    "properties": {
+     "supportsHttpsTrafficOnly": true,
+     "minimumTlsVersion": "TLS1_0",
+     "allowBlobPublicAccess": true,
+     "networkAcls": {
+      "defaultAction": "Allow"
+     },
+     "publicNetworkAccess": "Enabled"
+    }
+   }
+  ],
+  "nextLink": "https://management.azure.com/subscriptions/00000000-0000-0000-0000-000000000001/providers/Microsoft.Storage/storageAccounts?page=2"
+ },
+ "/subscriptions/00000000-0000-0000-0000-000000000001/providers/Microsoft.Storage/storageAccounts?page=2": {
+  "value": [
+   {
+    "id": "/subscriptions/00000000-0000-0000-0000-000000000001/resourceGroups/rg-app/providers/Microsoft.Storage/storageAccounts/stsafe",
+    "name": "stsafe",
+    "type": "Microsoft.Storage/storageAccounts",
+    "location": "westeurope",
+    "tags": {
+     "data-classification": "confidential"
+    },
+    "sku": {
+     "name": "Standard_LRS"
+    },
+    "kind": "StorageV2",
+    "properties": {
+     "supportsHttpsTrafficOnly": true,
+     "minimumTlsVersion": "TLS1_2",
+     "allowBlobPublicAccess": false,
+     "networkAcls": {
+      "defaultAction": "Deny"
+     },
+     "publicNetworkAccess": "Enabled"
+    }
+   }
+  ]
+ },
+ "/subscriptions/00000000-0000-0000-0000-000000000001/resourceGroups/rg-app/providers/Microsoft.Storage/storageAccounts/stopen/blobServices/default/containers": {
+  "value": [
+   {
+    "id": "/subscriptions/00000000-0000-0000-0000-000000000001/resourceGroups/rg-app/providers/Microsoft.Storage/storageAccounts/stopen/blobServices/default/containers/contracts",
+    "name": "contracts",
+    "properties": {
+     "publicAccess": "Blob"
+    }
+   },
+   {
+    "id": "/subscriptions/00000000-0000-0000-0000-000000000001/resourceGroups/rg-app/providers/Microsoft.Storage/storageAccounts/stopen/blobServices/default/containers/internal",
+    "name": "internal",
+    "properties": {
+     "publicAccess": "None"
+    }
+   }
+  ]
+ },
+ "/subscriptions/00000000-0000-0000-0000-000000000001/resourceGroups/rg-app/providers/Microsoft.Storage/storageAccounts/stsafe/blobServices/default/containers": {
+  "value": []
+ },
+ "/subscriptions/00000000-0000-0000-0000-000000000001/resourceGroups/rg-app/providers/Microsoft.Storage/storageAccounts/stopen/blobServices/default": {
+  "id": "x",
+  "name": "default",
+  "properties": {
+   "deleteRetentionPolicy": {
+    "enabled": false
+   }
+  }
+ },
+ "/subscriptions/00000000-0000-0000-0000-000000000001/resourceGroups/rg-app/providers/Microsoft.Storage/storageAccounts/stsafe/blobServices/default": {
+  "id": "x",
+  "name": "default",
+  "properties": {
+   "deleteRetentionPolicy": {
+    "enabled": true,
+    "days": 14
+   }
+  }
+ },
+ "/subscriptions/00000000-0000-0000-0000-000000000001/providers/Microsoft.Network/networkSecurityGroups": {
+  "value": [
+   {
+    "id": "/subscriptions/00000000-0000-0000-0000-000000000001/resourceGroups/rg-app/providers/Microsoft.Network/networkSecurityGroups/nsg-web",
+    "name": "nsg-web",
+    "location": "westeurope",
+    "properties": {
+     "securityRules": [
+      {
+       "name": "ssh",
+       "properties": {
+        "priority": 300,
+        "direction": "Inbound",
+        "access": "Allow",
+        "protocol": "Tcp",
+        "sourcePortRange": "*",
+        "destinationPortRange": "22",
+        "sourceAddressPrefix": "Internet",
+        "destinationAddressPrefix": "*"
+       }
+      },
+      {
+       "name": "web",
+       "properties": {
+        "priority": 310,
+        "direction": "Inbound",
+        "access": "Allow",
+        "protocol": "Tcp",
+        "sourcePortRange": "*",
+        "destinationPortRanges": [
+         "80",
+         "8000-8100"
+        ],
+        "sourceAddressPrefixes": [
+         "0.0.0.0/0"
+        ],
+        "destinationAddressPrefix": "*"
+       }
+      },
+      {
+       "name": "out",
+       "properties": {
+        "priority": 100,
+        "direction": "Outbound",
+        "access": "Allow",
+        "protocol": "*",
+        "sourcePortRange": "*",
+        "destinationPortRange": "*",
+        "sourceAddressPrefix": "*",
+        "destinationAddressPrefix": "*"
+       }
+      }
+     ]
+    }
+   }
+  ]
+ },
+ "/subscriptions/00000000-0000-0000-0000-000000000001/providers/Microsoft.Network/virtualNetworks": {
+  "value": [
+   {
+    "id": "/subscriptions/00000000-0000-0000-0000-000000000001/resourceGroups/rg-app/providers/Microsoft.Network/virtualNetworks/vnet",
+    "name": "vnet",
+    "location": "westeurope",
+    "properties": {
+     "subnets": [
+      {
+       "id": "/subscriptions/00000000-0000-0000-0000-000000000001/resourceGroups/rg-app/providers/Microsoft.Network/virtualNetworks/vnet/subnets/web",
+       "name": "web",
+       "properties": {
+        "networkSecurityGroup": {
+         "id": "/subscriptions/00000000-0000-0000-0000-000000000001/resourceGroups/rg-app/providers/Microsoft.Network/networkSecurityGroups/nsg-web"
+        }
+       }
+      }
+     ]
+    }
+   }
+  ]
+ },
+ "/subscriptions/00000000-0000-0000-0000-000000000001/providers/Microsoft.Network/publicIPAddresses": {
+  "value": [
+   {
+    "id": "/subscriptions/00000000-0000-0000-0000-000000000001/resourceGroups/rg-app/providers/Microsoft.Network/publicIPAddresses/pip",
+    "name": "pip",
+    "location": "westeurope",
+    "properties": {
+     "ipAddress": "203.0.113.10"
+    }
+   }
+  ]
+ },
+ "/subscriptions/00000000-0000-0000-0000-000000000001/providers/Microsoft.Network/networkInterfaces": {
+  "value": [
+   {
+    "id": "/subscriptions/00000000-0000-0000-0000-000000000001/resourceGroups/rg-app/providers/Microsoft.Network/networkInterfaces/nic",
+    "name": "nic",
+    "location": "westeurope",
+    "properties": {
+     "ipConfigurations": [
+      {
+       "name": "ip",
+       "properties": {
+        "publicIPAddress": {
+         "id": "/subscriptions/00000000-0000-0000-0000-000000000001/resourceGroups/rg-app/providers/Microsoft.Network/publicIPAddresses/pip"
+        },
+        "subnet": {
+         "id": "/subscriptions/00000000-0000-0000-0000-000000000001/resourceGroups/rg-app/providers/Microsoft.Network/virtualNetworks/vnet/subnets/web"
+        }
+       }
+      }
+     ]
+    }
+   }
+  ]
+ },
+ "/subscriptions/00000000-0000-0000-0000-000000000001/providers/Microsoft.Compute/virtualMachines": {
+  "value": [
+   {
+    "id": "/subscriptions/00000000-0000-0000-0000-000000000001/resourceGroups/rg-app/providers/Microsoft.Compute/virtualMachines/vm-web",
+    "name": "vm-web",
+    "location": "westeurope",
+    "identity": {
+     "type": "SystemAssigned",
+     "principalId": "11111111-2222-3333-4444-555555555555",
+     "tenantId": "0"
+    },
+    "properties": {
+     "networkProfile": {
+      "networkInterfaces": [
+       {
+        "id": "/subscriptions/00000000-0000-0000-0000-000000000001/resourceGroups/rg-app/providers/Microsoft.Network/networkInterfaces/nic"
+       }
+      ]
+     },
+     "storageProfile": {
+      "osDisk": {
+       "createOption": "FromImage",
+       "managedDisk": {
+        "id": "d"
+       }
+      },
+      "dataDisks": []
+     }
+    }
+   }
+  ]
+ },
+ "/subscriptions/00000000-0000-0000-0000-000000000001/providers/Microsoft.Sql/servers": {
+  "value": [
+   {
+    "id": "/subscriptions/00000000-0000-0000-0000-000000000001/resourceGroups/rg-app/providers/Microsoft.Sql/servers/sql-main",
+    "name": "sql-main",
+    "location": "westeurope",
+    "properties": {
+     "publicNetworkAccess": "Enabled",
+     "minimalTlsVersion": "1.2"
+    }
+   }
+  ]
+ },
+ "/subscriptions/00000000-0000-0000-0000-000000000001/resourceGroups/rg-app/providers/Microsoft.Sql/servers/sql-main/firewallRules": {
+  "value": [
+   {
+    "id": "r",
+    "name": "everyone",
+    "properties": {
+     "startIpAddress": "0.0.0.0",
+     "endIpAddress": "255.255.255.255"
+    }
+   }
+  ]
+ },
+ "/subscriptions/00000000-0000-0000-0000-000000000001/resourceGroups/rg-app/providers/Microsoft.Sql/servers/sql-main/auditingSettings/default": {
+  "id": "a",
+  "name": "default",
+  "properties": {
+   "state": "Disabled"
+  }
+ },
+ "/subscriptions/00000000-0000-0000-0000-000000000001/providers/Microsoft.KeyVault/vaults": {
+  "value": [
+   {
+    "id": "/subscriptions/00000000-0000-0000-0000-000000000001/resourceGroups/rg-app/providers/Microsoft.KeyVault/vaults/kv-app",
+    "name": "kv-app",
+    "location": "westeurope",
+    "properties": {
+     "tenantId": "00000000-0000-0000-0000-000000000000",
+     "sku": {
+      "family": "A",
+      "name": "standard"
+     },
+     "enableRbacAuthorization": true
+    }
+   }
+  ]
+ },
+ "/subscriptions/00000000-0000-0000-0000-000000000001/providers/Microsoft.Authorization/roleDefinitions": {
+  "value": [
+   {
+    "id": "/subscriptions/00000000-0000-0000-0000-000000000001/providers/Microsoft.Authorization/roleDefinitions/aaaa",
+    "name": "aaaa",
+    "properties": {
+     "roleName": "Storage Blob Data Reader",
+     "type": "BuiltInRole",
+     "permissions": [],
+     "assignableScopes": [
+      "/"
+     ]
+    }
+   },
+   {
+    "id": "/subscriptions/00000000-0000-0000-0000-000000000001/providers/Microsoft.Authorization/roleDefinitions/bbbb",
+    "name": "bbbb",
+    "properties": {
+     "roleName": "Break glass",
+     "type": "CustomRole",
+     "permissions": [
+      {
+       "actions": [
+        "*"
+       ],
+       "notActions": []
+      }
+     ],
+     "assignableScopes": [
+      "/subscriptions/00000000-0000-0000-0000-000000000001"
+     ]
+    }
+   }
+  ]
+ },
+ "/subscriptions/00000000-0000-0000-0000-000000000001/providers/Microsoft.Authorization/roleAssignments": {
+  "value": [
+   {
+    "id": "/subscriptions/00000000-0000-0000-0000-000000000001/providers/Microsoft.Authorization/roleAssignments/cccc",
+    "name": "cccc",
+    "properties": {
+     "principalId": "11111111-2222-3333-4444-555555555555",
+     "principalType": "ServicePrincipal",
+     "roleDefinitionId": "/subscriptions/00000000-0000-0000-0000-000000000001/providers/Microsoft.Authorization/roleDefinitions/aaaa",
+     "scope": "/subscriptions/00000000-0000-0000-0000-000000000001/resourceGroups/rg-app"
+    }
+   }
+  ]
+ }
+}

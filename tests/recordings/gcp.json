@@ -1,0 +1,222 @@
+{
+ "POST https://cloudresourcemanager.googleapis.com/v3/projects/larch-demo:getIamPolicy": {
+  "bindings": [
+   {
+    "role": "roles/editor",
+    "members": [
+     "serviceAccount:web@larch-demo.iam.gserviceaccount.com"
+    ]
+   }
+  ]
+ },
+ "GET https://iam.googleapis.com/v1/projects/larch-demo/serviceAccounts": {
+  "accounts": [
+   {
+    "name": "projects/larch-demo/serviceAccounts/web@larch-demo.iam.gserviceaccount.com",
+    "email": "web@larch-demo.iam.gserviceaccount.com",
+    "projectId": "larch-demo"
+   }
+  ]
+ },
+ "GET https://iam.googleapis.com/v1/projects/larch-demo/serviceAccounts/web@larch-demo.iam.gserviceaccount.com/keys": {
+  "keys": [
+   {
+    "name": "projects/larch-demo/serviceAccounts/web@larch-demo.iam.gserviceaccount.com/keys/abcdef123456",
+    "validAfterTime": "2024-01-01T00:00:00Z",
+    "keyType": "USER_MANAGED"
+   }
+  ]
+ },
+ "GET https://storage.googleapis.com/storage/v1/b": {
+  "items": [
+   {
+    "name": "larch-exports",
+    "location": "EU",
+    "labels": {
+     "data-classification": "confidential"
+    },
+    "iamConfiguration": {
+     "uniformBucketLevelAccess": {
+      "enabled": false
+     },
+     "publicAccessPrevention": "inherited"
+    },
+    "acl": []
+   }
+  ],
+  "nextPageToken": "p2"
+ },
+ "GET https://storage.googleapis.com/storage/v1/b?pageToken=p2": {
+  "items": [
+   {
+    "name": "larch-logs",
+    "location": "EU",
+    "iamConfiguration": {
+     "uniformBucketLevelAccess": {
+      "enabled": true
+     },
+     "publicAccessPrevention": "enforced"
+    },
+    "versioning": {
+     "enabled": true
+    }
+   }
+  ]
+ },
+ "GET https://storage.googleapis.com/storage/v1/b/larch-exports/iam": {
+  "bindings": [
+   {
+    "role": "roles/storage.objectViewer",
+    "members": [
+     "allUsers"
+    ]
+   }
+  ]
+ },
+ "GET https://storage.googleapis.com/storage/v1/b/larch-logs/iam": {
+  "bindings": []
+ },
+ "GET https://compute.googleapis.com/compute/v1/projects/larch-demo/global/networks": {
+  "items": [
+   {
+    "name": "default",
+    "autoCreateSubnetworks": true
+   }
+  ]
+ },
+ "GET https://compute.googleapis.com/compute/v1/projects/larch-demo/global/firewalls": {
+  "items": [
+   {
+    "name": "allow-ssh",
+    "network": "https://compute.googleapis.com/compute/v1/projects/larch-demo/global/networks/default",
+    "direction": "INGRESS",
+    "priority": 1000,
+    "sourceRanges": [
+     "0.0.0.0/0"
+    ],
+    "allowed": [
+     {
+      "IPProtocol": "tcp",
+      "ports": [
+       "22",
+       "8000-8100"
+      ]
+     }
+    ],
+    "targetTags": [
+     "web"
+    ]
+   },
+   {
+    "name": "internal",
+    "network": "https://compute.googleapis.com/compute/v1/projects/larch-demo/global/networks/default",
+    "direction": "INGRESS",
+    "priority": 1000,
+    "sourceTags": [
+     "web"
+    ],
+    "allowed": [
+     {
+      "IPProtocol": "all"
+     }
+    ]
+   }
+  ]
+ },
+ "GET https://compute.googleapis.com/compute/v1/projects/larch-demo/aggregated/instances": {
+  "items": {
+   "zones/europe-west1-b": {
+    "instances": [
+     {
+      "name": "web-1",
+      "status": "RUNNING",
+      "zone": "https://compute.googleapis.com/compute/v1/projects/larch-demo/zones/europe-west1-b",
+      "networkInterfaces": [
+       {
+        "network": "https://compute.googleapis.com/compute/v1/projects/larch-demo/global/networks/default",
+        "accessConfigs": [
+         {
+          "natIP": "203.0.113.20"
+         }
+        ]
+       }
+      ],
+      "serviceAccounts": [
+       {
+        "email": "web@larch-demo.iam.gserviceaccount.com",
+        "scopes": [
+         "https://www.googleapis.com/auth/cloud-platform"
+        ]
+       }
+      ],
+      "tags": {
+       "items": [
+        "web"
+       ]
+      },
+      "metadata": {
+       "items": [
+        {
+         "key": "serial-port-enable",
+         "value": "TRUE"
+        }
+       ]
+      }
+     }
+    ]
+   },
+   "zones/us-east1-b": {
+    "warning": {
+     "code": "NO_RESULTS_ON_PAGE"
+    }
+   }
+  }
+ },
+ "GET https://sqladmin.googleapis.com/v1/projects/larch-demo/instances": {
+  "items": [
+   {
+    "name": "orders",
+    "databaseVersion": "POSTGRES_16",
+    "region": "europe-west1",
+    "settings": {
+     "ipConfiguration": {
+      "ipv4Enabled": true,
+      "authorizedNetworks": [
+       {
+        "value": "0.0.0.0/0"
+       }
+      ],
+      "sslMode": "ALLOW_UNENCRYPTED_AND_ENCRYPTED"
+     },
+     "backupConfiguration": {
+      "enabled": true
+     }
+    }
+   }
+  ]
+ },
+ "GET https://cloudkms.googleapis.com/v1/projects/larch-demo/locations": {
+  "locations": [
+   {
+    "name": "projects/larch-demo/locations/europe-west1",
+    "locationId": "europe-west1"
+   }
+  ]
+ },
+ "GET https://cloudkms.googleapis.com/v1/projects/larch-demo/locations/europe-west1/keyRings": {
+  "keyRings": [
+   {
+    "name": "projects/larch-demo/locations/europe-west1/keyRings/main"
+   }
+  ]
+ },
+ "GET https://cloudkms.googleapis.com/v1/projects/larch-demo/locations/europe-west1/keyRings/main/cryptoKeys": {
+  "cryptoKeys": [
+   {
+    "name": "projects/larch-demo/locations/europe-west1/keyRings/main/cryptoKeys/data",
+    "purpose": "ENCRYPT_DECRYPT",
+    "rotationPeriod": "31536000s"
+   }
+  ]
+ }
+}

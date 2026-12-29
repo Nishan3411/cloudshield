@@ -171,7 +171,7 @@ def s3_exposure(config: dict[str, Any]) -> dict[str, Any]:
         "public": bool(via),
         "via": via,
         "blocked_grants": sorted(v for v in every_grant if switch[v] is True),
-        "effective_block": block,
+        "effective_block": {k: {"$unknown": "public access block not readable"} if v is None else v for k, v in block.items()},
     }
     if not via and undecided:
         reason = {"$unknown": "could not read " + ", ".join(sorted(undecided)) + " or the public access block"}
