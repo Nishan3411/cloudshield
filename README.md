@@ -24,7 +24,7 @@ make setup   # virtual environment, Terraform scanner, frontend
 make run     # http://127.0.0.1:7500
 ```
 
-The first start took about ten seconds from a fresh clone, then prints a password for the user `admin`. After that:
+The first start prints a password for the user `admin`. From a fresh clone it took about ten seconds to appear. Then:
 
 1. Open **Findings** and pick "S3 bucket is readable or listable by anyone".
 2. Read why it matters and how to fix it, then choose **Apply this fix to the demo data**. This changes the invented inventory only.
