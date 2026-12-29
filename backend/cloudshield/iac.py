@@ -11,7 +11,7 @@ from typing import Any
 
 MAX_FILES = 200
 MAX_BYTES = 2_000_000
-SUFFIXES = (".tf", ".tf.json", ".tfvars", ".json")
+SUFFIXES = (".tf", ".tfvars", ".json")
 
 
 class IacError(ValueError):
