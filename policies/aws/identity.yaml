@@ -1,0 +1,246 @@
+policies:
+  - id: CS-AWS-IAM-001
+    title: Root user has access keys
+    resource: aws.account
+    severity: critical
+    category: identity
+    rationale: Root keys cannot be limited by any policy. A leaked root key is the whole account.
+    remediation:
+      summary: Sign in as root and delete the access keys. Use roles for automation.
+      cli: "# Root only: IAM console > Security credentials > Access keys > Delete"
+    frameworks: {cis_aws_3_0: ["1.4"]}
+    check: {path: root_access_keys, eq: false}
+    tests:
+      pass: {root_access_keys: false}
+      fail: {root_access_keys: true}
+
+  - id: CS-AWS-IAM-002
+    title: Root user has no MFA
+    resource: aws.account
+    severity: critical
+    category: identity
+    rationale: The most powerful login in the account is protected by a password alone.
+    remediation:
+      summary: Register an MFA device for root, preferably a hardware key, and store it safely.
+      cli: "# Root only: IAM console > Security credentials > Multi-factor authentication > Assign MFA device"
+    frameworks: {cis_aws_3_0: ["1.5"]}
+    check: {path: root_mfa, eq: true}
+    tests:
+      pass: {root_mfa: true}
+      fail: {root_mfa: false}
+
+  - id: CS-AWS-IAM-003
+    title: Password policy allows passwords shorter than 14 characters
+    resource: aws.account
+    severity: medium
+    category: identity
+    rationale: Length is the main defence against offline guessing and password spraying.
+    remediation:
+      summary: Set the account password policy to at least 14 characters and stop reuse.
+      cli: aws iam update-account-password-policy --minimum-password-length 14 --password-reuse-prevention 24
+      terraform: |
+        resource "aws_iam_account_password_policy" "example" {
+          minimum_password_length   = 14
+          password_reuse_prevention = 24
+        }
+    frameworks: {cis_aws_3_0: ["1.8"]}
+    check: {path: password_policy.min_length, gte: 14}
+    tests:
+      pass: {password_policy: {min_length: 14, reuse_prevention: 24}}
+      fail: {password_policy: null}
+
+  - id: CS-AWS-IAM-004
+    title: Console user has no MFA
+    resource: aws.iam.user
+    severity: high
+    category: identity
+    rationale: One phished or reused password is enough to sign in to the console as this user.
+    remediation:
+      summary: Register an MFA device, or remove the console password and use single sign-on.
+      cli: aws iam enable-mfa-device --user-name USER --serial-number MFA_ARN --authentication-code1 CODE1 --authentication-code2 CODE2
+    frameworks: {cis_aws_3_0: ["1.10"]}
+    when: {path: console_access, eq: true}
+    check: {path: mfa_enabled, eq: true}
+    tests:
+      pass: {console_access: true, mfa_enabled: true}
+      fail: {console_access: true, mfa_enabled: false}
+
+  - id: CS-AWS-IAM-005
+    title: Access key is older than 90 days
+    resource: aws.iam.user
+    severity: medium
+    category: identity
+    rationale: Long-lived keys end up in laptops, scripts and old backups. Rotation limits how long a lost copy works.
+    remediation:
+      summary: Create a second key, move the workload to it, then deactivate and delete the old one. Prefer roles.
+      cli: |
+        aws iam create-access-key --user-name USER
+        aws iam update-access-key --user-name USER --access-key-id OLD_KEY --status Inactive
+    frameworks: {cis_aws_3_0: ["1.14"]}
+    when: {path: active_key_count, gt: 0}
+    check: {path: oldest_active_key_days, lte: 90}
+    tests:
+      pass: {access_keys: [{id_suffix: AAAA, status: Active, created_at: "2026-05-01T00:00:00Z"}]}
+      fail: {access_keys: [{id_suffix: AAAA, status: Active, created_at: "2024-01-01T00:00:00Z"}]}
+
+  - id: CS-AWS-IAM-006
+    title: Policies are attached directly to a user
+    resource: aws.iam.user
+    severity: low
+    category: identity
+    rationale: Permissions granted user by user are easy to forget when somebody changes role.
+    remediation:
+      summary: Put the user in a group and attach the policy to the group.
+      cli: |
+        aws iam add-user-to-group --user-name USER --group-name GROUP
+        aws iam detach-user-policy --user-name USER --policy-arn POLICY_ARN
+    frameworks: {cis_aws_3_0: ["1.15"]}
+    check:
+      all:
+        - {path: attached_policies, empty: true}
+        - {path: inline_policies, empty: true}
+    tests:
+      pass: {attached_policies: [], inline_policies: []}
+      fail: {attached_policies: ["arn:aws:iam::aws:policy/ReadOnlyAccess"], inline_policies: []}
+
+  - id: CS-AWS-IAM-007
+    title: Customer managed policy grants full administrator access
+    resource: aws.iam.policy
+    severity: high
+    category: identity
+    rationale: Action "*" on resource "*" makes every identity that holds the policy equivalent to the account owner.
+    remediation:
+      summary: Replace the wildcard with the actions the workload uses. Access Advisor and CloudTrail show which those are.
+      cli: aws iam create-policy-version --policy-arn POLICY_ARN --policy-document file://least-privilege.json --set-as-default
+      terraform: |
+        resource "aws_iam_policy" "example" {
+          name = "read-reports"
+          policy = jsonencode({
+            Version = "2012-10-17"
+            Statement = [{
+              Effect   = "Allow"
+              Action   = ["s3:GetObject"]
+              Resource = ["arn:aws:s3:::reports/*"]
+            }]
+          })
+        }
+    when: {path: aws_managed, eq: false}
+    check: {path: grants_admin, eq: false}
+    tests:
+      pass: {aws_managed: false, document: {Statement: [{Effect: Allow, Action: "s3:*", Resource: "*"}]}}
+      fail: {aws_managed: false, document: {Statement: {Effect: Allow, Action: ["*"], Resource: "*"}}}
+
+  - id: CS-AWS-IAM-008
+    title: Role can be assumed by anyone
+    resource: aws.iam.role
+    severity: critical
+    category: identity
+    rationale: The trust policy accepts every AWS account without a condition that identifies the caller.
+    remediation:
+      summary: Name the trusted account or role in the trust policy, and require an external ID for third parties.
+      cli: aws iam update-assume-role-policy --role-name ROLE --policy-document file://trust.json
+      terraform: |
+        resource "aws_iam_role" "example" {
+          name = "example"
+          assume_role_policy = jsonencode({
+            Version = "2012-10-17"
+            Statement = [{
+              Effect    = "Allow"
+              Principal = { Service = "ec2.amazonaws.com" }
+              Action    = "sts:AssumeRole"
+            }]
+          })
+        }
+    check: {path: trust_public, eq: false}
+    tests:
+      pass: {trust_policy: {Statement: [{Effect: Allow, Principal: {Service: ec2.amazonaws.com}, Action: "sts:AssumeRole"}]}}
+      fail: {trust_policy: {Statement: [{Effect: Allow, Principal: {AWS: "*"}, Action: "sts:AssumeRole"}]}}
+
+  - id: CS-AWS-IAM-009
+    title: Role trusts another account without an external ID
+    resource: aws.iam.role
+    severity: medium
+    category: identity
+    rationale: >-
+      A vendor that serves many customers can be tricked into using your role for someone else (the confused deputy
+      problem). An external ID, an organisation condition or a named principal prevents that.
+    remediation:
+      summary: Add an sts:ExternalId condition agreed with the third party, or trust one named role instead of the account.
+      cli: aws iam update-assume-role-policy --role-name ROLE --policy-document file://trust-with-external-id.json
+    check: {path: trust_external_unconditioned, empty: true}
+    tests:
+      pass:
+        account_id: "111122223333"
+        trust_policy: {Statement: [{Effect: Allow, Principal: {AWS: "arn:aws:iam::444455556666:root"}, Action: "sts:AssumeRole", Condition: {StringEquals: {"sts:ExternalId": a1b2}}}]}
+      fail:
+        account_id: "111122223333"
+        trust_policy: {Statement: [{Effect: Allow, Principal: {AWS: "arn:aws:iam::444455556666:root"}, Action: "sts:AssumeRole"}]}
+
+  - id: CS-AWS-IAM-010
+    title: Inline policy grants full administrator access to a role
+    resource: aws.iam.role
+    severity: high
+    category: identity
+    rationale: Inline policies do not show up when reviewing managed policies, so an inline administrator grant is easy to miss.
+    remediation:
+      summary: Replace the inline policy with one that lists only the actions the role needs.
+      cli: aws iam put-role-policy --role-name ROLE --policy-name POLICY --policy-document file://least-privilege.json
+    check: {path: inline_admin_policies, empty: true}
+    tests:
+      pass: {inline_policies: [{name: logs, document: {Statement: [{Effect: Allow, Action: "logs:*", Resource: "*"}]}}]}
+      fail: {inline_policies: [{name: all, document: {Statement: [{Effect: Allow, Action: "*", Resource: "*"}]}}]}
+
+  - id: CS-AWS-KMS-001
+    title: Customer managed KMS key is not rotated
+    resource: aws.kms.key
+    severity: low
+    category: encryption
+    rationale: Automatic rotation limits how much data any single version of the key protects, with no work for applications.
+    remediation:
+      summary: Turn on automatic rotation. Applies to symmetric keys only.
+      cli: aws kms enable-key-rotation --key-id KEY_ID
+      terraform: |
+        resource "aws_kms_key" "example" {
+          description         = "example"
+          enable_key_rotation = true
+        }
+    frameworks: {cis_aws_3_0: ["3.6"]}
+    when:
+      all:
+        - {path: manager, eq: CUSTOMER}
+        - {path: spec, eq: SYMMETRIC_DEFAULT}
+    check: {path: rotation_enabled, eq: true}
+    tests:
+      pass: {manager: CUSTOMER, spec: SYMMETRIC_DEFAULT, rotation_enabled: true}
+      fail: {manager: CUSTOMER, spec: SYMMETRIC_DEFAULT, rotation_enabled: false}
+
+  - id: CS-AWS-LAM-001
+    title: Lambda function can be invoked by anyone
+    resource: aws.lambda.function
+    severity: high
+    category: compute
+    rationale: >-
+      Either the function policy allows every AWS principal or the function URL has no authentication, so strangers
+      can run your code with the function's role.
+    remediation:
+      summary: Set the function URL to AWS_IAM and restrict the function policy to a source account or ARN.
+      cli: |
+        aws lambda update-function-url-config --function-name FUNCTION --auth-type AWS_IAM
+        aws lambda remove-permission --function-name FUNCTION --statement-id STATEMENT_ID
+      terraform: |
+        resource "aws_lambda_function" "example" {
+          function_name = "example"
+          role          = "arn:aws:iam::111122223333:role/example"
+          runtime       = "python3.12"
+          handler       = "app.handler"
+          filename      = "app.zip"
+        }
+
+        resource "aws_lambda_function_url" "example" {
+          function_name      = aws_lambda_function.example.function_name
+          authorization_type = "AWS_IAM"
+        }
+    check: {path: public_invoke, eq: false}
+    tests:
+      pass: {policy: {Statement: [{Effect: Allow, Principal: {Service: s3.amazonaws.com}, Action: "lambda:InvokeFunction", Resource: "*"}]}, url_auth: AWS_IAM}
+      fail: {policy: null, url_auth: NONE}

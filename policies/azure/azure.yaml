@@ -1,0 +1,323 @@
+policies:
+  - id: CS-AZ-STG-001
+    title: Blob container allows anonymous access
+    resource: azure.storage.account
+    severity: critical
+    category: storage
+    rationale: >-
+      At least one container has a public access level and the account permits it, so its blobs can be downloaded
+      without signing in.
+    remediation:
+      summary: Disable anonymous access on the account. This overrides every container setting.
+      cli: az storage account update --name ACCOUNT --resource-group GROUP --allow-blob-public-access false
+      terraform: |
+        resource "azurerm_storage_account" "example" {
+          name                            = "example"
+          resource_group_name             = "example"
+          location                        = "westeurope"
+          account_tier                    = "Standard"
+          account_replication_type        = "LRS"
+          allow_nested_items_to_be_public = false
+        }
+    frameworks: {cis_azure_2_0: ["3.7"]}
+    check: {path: exposure.public, eq: false}
+    tests:
+      pass: {allow_blob_public_access: false, containers: [{name: docs, public_access: Blob}]}
+      fail: {allow_blob_public_access: true, containers: [{name: docs, public_access: Container}]}
+
+  - id: CS-AZ-STG-002
+    title: Storage account accepts unencrypted connections
+    resource: azure.storage.account
+    severity: high
+    category: encryption
+    rationale: Account keys and data sent over plain HTTP can be read by anyone on the path.
+    remediation:
+      summary: Require secure transfer.
+      cli: az storage account update --name ACCOUNT --resource-group GROUP --https-only true
+      terraform: |
+        resource "azurerm_storage_account" "example" {
+          name                       = "example"
+          resource_group_name        = "example"
+          location                   = "westeurope"
+          account_tier               = "Standard"
+          account_replication_type   = "LRS"
+          https_traffic_only_enabled = true
+        }
+    frameworks: {cis_azure_2_0: ["3.1"]}
+    check: {path: https_only, eq: true}
+    tests:
+      pass: {https_only: true}
+      fail: {https_only: false}
+
+  - id: CS-AZ-STG-003
+    title: Storage account accepts TLS versions below 1.2
+    resource: azure.storage.account
+    severity: medium
+    category: encryption
+    rationale: TLS 1.0 and 1.1 are deprecated and no longer considered safe.
+    remediation:
+      summary: Set the minimum TLS version to 1.2.
+      cli: az storage account update --name ACCOUNT --resource-group GROUP --min-tls-version TLS1_2
+      terraform: |
+        resource "azurerm_storage_account" "example" {
+          name                     = "example"
+          resource_group_name      = "example"
+          location                 = "westeurope"
+          account_tier             = "Standard"
+          account_replication_type = "LRS"
+          min_tls_version          = "TLS1_2"
+        }
+    frameworks: {cis_azure_2_0: ["3.15"]}
+    check: {path: min_tls, in: [TLS1_2, TLS1_3]}
+    tests:
+      pass: {min_tls: TLS1_2}
+      fail: {min_tls: TLS1_0}
+
+  - id: CS-AZ-STG-004
+    title: Storage account is reachable from all networks
+    resource: azure.storage.account
+    severity: medium
+    category: network
+    rationale: A leaked account key or SAS token works from anywhere unless the account firewall limits the source.
+    remediation:
+      summary: Set the default network action to Deny and allow the networks that need access.
+      cli: az storage account update --name ACCOUNT --resource-group GROUP --default-action Deny
+      terraform: |
+        resource "azurerm_storage_account" "example" {
+          name                     = "example"
+          resource_group_name      = "example"
+          location                 = "westeurope"
+          account_tier             = "Standard"
+          account_replication_type = "LRS"
+          network_rules {
+            default_action = "Deny"
+            ip_rules       = ["203.0.113.0/24"]
+          }
+        }
+    frameworks: {cis_azure_2_0: ["3.8"]}
+    check:
+      any:
+        - {path: network_default_action, eq: Deny}
+        - {path: public_network_access, eq: Disabled}
+    tests:
+      pass: {network_default_action: Deny, public_network_access: Enabled}
+      fail: {network_default_action: Allow, public_network_access: Enabled}
+
+  - id: CS-AZ-STG-005
+    title: Blob soft delete is off
+    resource: azure.storage.account
+    severity: low
+    category: storage
+    rationale: Soft delete keeps removed blobs for a grace period, which undoes mistakes and slows destructive attacks.
+    remediation:
+      summary: Keep deleted blobs for at least 7 days.
+      cli: az storage account blob-service-properties update --account-name ACCOUNT --enable-delete-retention true --delete-retention-days 7
+      terraform: |
+        resource "azurerm_storage_account" "example" {
+          name                     = "example"
+          resource_group_name      = "example"
+          location                 = "westeurope"
+          account_tier             = "Standard"
+          account_replication_type = "LRS"
+          blob_properties {
+            delete_retention_policy {
+              days = 7
+            }
+          }
+        }
+    check: {path: soft_delete_days, gte: 7}
+    tests:
+      pass: {soft_delete_days: 7}
+      fail: {soft_delete_days: 0}
+
+  - id: CS-AZ-NET-001
+    title: Network security group opens SSH to the internet
+    resource: azure.network.nsg
+    severity: high
+    category: network
+    rationale: Internet-facing SSH is scanned constantly. Rule priorities are honoured, so a shadowed allow is not reported.
+    remediation:
+      summary: Remove the rule and use Azure Bastion or a VPN.
+      cli: az network nsg rule delete --resource-group GROUP --nsg-name NSG --name RULE
+      terraform: |
+        resource "azurerm_network_security_group" "example" {
+          name                = "example"
+          location            = "westeurope"
+          resource_group_name = "example"
+          security_rule {
+            name                       = "ssh-from-vpn"
+            priority                   = 100
+            direction                  = "Inbound"
+            access                     = "Allow"
+            protocol                   = "Tcp"
+            source_port_range          = "*"
+            destination_port_range     = "22"
+            source_address_prefix      = "10.8.0.0/16"
+            destination_address_prefix = "*"
+          }
+        }
+    frameworks: {cis_azure_2_0: ["6.2"]}
+    check: {path: network.ssh, eq: false}
+    tests:
+      pass:
+        rules:
+          - {access: deny, priority: 100, protocol: "*", from_port: 0, to_port: 65535, sources: ["*"]}
+          - {access: allow, priority: 200, protocol: tcp, from_port: 22, to_port: 22, sources: ["*"]}
+      fail: {rules: [{access: allow, priority: 200, protocol: tcp, from_port: 22, to_port: 22, sources: [Internet]}]}
+
+  - id: CS-AZ-NET-002
+    title: Network security group opens RDP to the internet
+    resource: azure.network.nsg
+    severity: high
+    category: network
+    rationale: Exposed RDP is a common first step in ransomware incidents.
+    remediation:
+      summary: Remove the rule and use Azure Bastion or a VPN.
+      cli: az network nsg rule delete --resource-group GROUP --nsg-name NSG --name RULE
+      terraform: |
+        resource "azurerm_network_security_group" "example" {
+          name                = "example"
+          location            = "westeurope"
+          resource_group_name = "example"
+          security_rule {
+            name                       = "rdp-from-vpn"
+            priority                   = 100
+            direction                  = "Inbound"
+            access                     = "Allow"
+            protocol                   = "Tcp"
+            source_port_range          = "*"
+            destination_port_range     = "3389"
+            source_address_prefix      = "10.8.0.0/16"
+            destination_address_prefix = "*"
+          }
+        }
+    frameworks: {cis_azure_2_0: ["6.1"]}
+    check: {path: network.rdp, eq: false}
+    tests:
+      pass: {rules: []}
+      fail: {rules: [{access: allow, priority: 300, protocol: "*", from_port: 3000, to_port: 4000, sources: ["0.0.0.0/0"]}]}
+
+  - id: CS-AZ-SQL-001
+    title: Azure SQL firewall allows the whole internet
+    resource: azure.sql.server
+    severity: high
+    category: database
+    rationale: A firewall rule that spans most of the address space leaves only the login between the internet and the data.
+    remediation:
+      summary: Delete the wide rule and use private endpoints or specific addresses.
+      cli: az sql server firewall-rule delete --resource-group GROUP --server SERVER --name RULE
+      terraform: |
+        resource "azurerm_mssql_server" "example" {
+          name                          = "example"
+          resource_group_name           = "example"
+          location                      = "westeurope"
+          version                       = "12.0"
+          public_network_access_enabled = false
+        }
+    frameworks: {cis_azure_2_0: ["4.1.2"]}
+    check: {path: open_to_internet, eq: false}
+    tests:
+      pass: {public_network_access: Enabled, firewall_rules: [{name: office, start: 203.0.113.4, end: 203.0.113.9}]}
+      fail: {public_network_access: Enabled, firewall_rules: [{name: all, start: 0.0.0.0, end: 255.255.255.255}]}
+
+  - id: CS-AZ-SQL-002
+    title: Azure SQL auditing is off
+    resource: azure.sql.server
+    severity: medium
+    category: logging
+    rationale: Without auditing there is no record of who queried or changed the data.
+    remediation:
+      summary: Enable server auditing to a storage account or Log Analytics workspace.
+      cli: az sql server audit-policy update --resource-group GROUP --name SERVER --state Enabled --blob-storage-target-state Enabled --storage-account ACCOUNT
+    frameworks: {cis_azure_2_0: ["4.1.1"]}
+    check: {path: auditing_enabled, eq: true}
+    tests:
+      pass: {auditing_enabled: true}
+      fail: {auditing_enabled: false}
+
+  - id: CS-AZ-KV-001
+    title: Key vault can be purged
+    resource: azure.keyvault.vault
+    severity: medium
+    category: encryption
+    rationale: Losing a key means losing everything it encrypts. Purge protection makes deletion recoverable even against an administrator.
+    remediation:
+      summary: Enable purge protection. It cannot be switched off again.
+      cli: az keyvault update --name VAULT --enable-purge-protection true
+      terraform: |
+        resource "azurerm_key_vault" "example" {
+          name                     = "example"
+          location                 = "westeurope"
+          resource_group_name      = "example"
+          tenant_id                = "00000000-0000-0000-0000-000000000000"
+          sku_name                 = "standard"
+          purge_protection_enabled = true
+        }
+    frameworks: {cis_azure_2_0: ["8.5"]}
+    check:
+      all:
+        - {path: soft_delete, eq: true}
+        - {path: purge_protection, eq: true}
+    tests:
+      pass: {soft_delete: true, purge_protection: true}
+      fail: {soft_delete: true, purge_protection: false}
+
+  - id: CS-AZ-KV-002
+    title: Key vault is reachable from all networks
+    resource: azure.keyvault.vault
+    severity: medium
+    category: network
+    rationale: Limiting the network means a stolen token alone is not enough to read secrets.
+    remediation:
+      summary: Set the vault firewall to deny by default.
+      cli: az keyvault update --name VAULT --default-action Deny
+      terraform: |
+        resource "azurerm_key_vault" "example" {
+          name                = "example"
+          location            = "westeurope"
+          resource_group_name = "example"
+          tenant_id           = "00000000-0000-0000-0000-000000000000"
+          sku_name            = "standard"
+          network_acls {
+            default_action = "Deny"
+            bypass         = "AzureServices"
+          }
+        }
+    check:
+      any:
+        - {path: network_default_action, eq: Deny}
+        - {path: public_network_access, eq: Disabled}
+    tests:
+      pass: {network_default_action: Deny, public_network_access: Enabled}
+      fail: {network_default_action: Allow, public_network_access: Enabled}
+
+  - id: CS-AZ-VM-001
+    title: Virtual machine uses unmanaged disks
+    resource: azure.compute.vm
+    severity: medium
+    category: compute
+    rationale: Unmanaged disks are plain blobs, protected only by the storage account key and not covered by disk-level access control.
+    remediation:
+      summary: Convert the disks to managed disks.
+      cli: az vm convert --resource-group GROUP --name VM
+    frameworks: {cis_azure_2_0: ["7.2"]}
+    check: {path: managed_disks, eq: true}
+    tests:
+      pass: {managed_disks: true}
+      fail: {managed_disks: false}
+
+  - id: CS-AZ-IAM-001
+    title: Custom role has subscription owner permissions
+    resource: azure.authorization.role_definition
+    severity: high
+    category: identity
+    rationale: A custom role with every action at subscription scope is a second Owner role that ordinary reviews miss.
+    remediation:
+      summary: List the actions the role needs, or delete it and use built-in roles.
+      cli: az role definition delete --name ROLE_NAME --custom-role-only true
+    frameworks: {cis_azure_2_0: ["1.23"]}
+    when: {path: is_custom, eq: true}
+    check: {path: subscription_wide_admin, eq: false}
+    tests:
+      pass: {is_custom: true, actions: ["Microsoft.Storage/*"], not_actions: [], scopes: ["/subscriptions/0"]}
+      fail: {is_custom: true, actions: ["*"], not_actions: [], scopes: ["/subscriptions/0"]}

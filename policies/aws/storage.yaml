@@ -1,0 +1,418 @@
+policies:
+  - id: CS-AWS-S3-001
+    title: S3 bucket is readable or listable by anyone
+    resource: aws.s3.bucket
+    severity: critical
+    category: storage
+    rationale: >-
+      Anyone on the internet can list or download objects. The verdict combines the bucket ACL, the bucket
+      policy and the public access block at bucket and account level, so a public grant that is already
+      neutralised by the block is not reported here.
+    remediation:
+      summary: Turn on all four public access block settings, then remove the public ACL grant or policy statement.
+      cli: |
+        aws s3api put-public-access-block --bucket BUCKET \
+          --public-access-block-configuration BlockPublicAcls=true,IgnorePublicAcls=true,BlockPublicPolicy=true,RestrictPublicBuckets=true
+        aws s3api put-bucket-acl --bucket BUCKET --acl private
+      terraform: |
+        resource "aws_s3_bucket" "example" {
+          bucket = "example"
+        }
+
+        resource "aws_s3_bucket_public_access_block" "example" {
+          bucket                  = aws_s3_bucket.example.id
+          block_public_acls       = true
+          ignore_public_acls      = true
+          block_public_policy     = true
+          restrict_public_buckets = true
+        }
+    frameworks: {cis_aws_3_0: ["2.1.4"]}
+    check:
+      all:
+        - {path: exposure.public_read, eq: false}
+        - {path: exposure.public_list, eq: false}
+    tests:
+      pass:
+        acl: [{grantee: "http://acs.amazonaws.com/groups/global/AllUsers", permission: READ}]
+        policy: null
+        public_access_block: {block_public_acls: true, ignore_public_acls: true, block_public_policy: true, restrict_public_buckets: true}
+        account_public_access_block: null
+      fail:
+        acl: []
+        policy: {Statement: [{Effect: Allow, Principal: "*", Action: "s3:GetObject", Resource: "arn:aws:s3:::docs/*"}]}
+        public_access_block: null
+        account_public_access_block: null
+
+  - id: CS-AWS-S3-002
+    title: S3 bucket is writable by anyone
+    resource: aws.s3.bucket
+    severity: critical
+    category: storage
+    rationale: >-
+      Anonymous write access lets a stranger plant malware, replace files that customers download, or delete data.
+    remediation:
+      summary: Remove the public write grant and turn on the public access block.
+      cli: |
+        aws s3api put-bucket-acl --bucket BUCKET --acl private
+        aws s3api put-public-access-block --bucket BUCKET \
+          --public-access-block-configuration BlockPublicAcls=true,IgnorePublicAcls=true,BlockPublicPolicy=true,RestrictPublicBuckets=true
+      terraform: |
+        resource "aws_s3_bucket" "example" {
+          bucket = "example"
+        }
+
+        resource "aws_s3_bucket_public_access_block" "example" {
+          bucket                  = aws_s3_bucket.example.id
+          block_public_acls       = true
+          ignore_public_acls      = true
+          block_public_policy     = true
+          restrict_public_buckets = true
+        }
+    check: {path: exposure.public_write, eq: false}
+    tests:
+      pass: {acl: [], policy: null, public_access_block: null, account_public_access_block: null}
+      fail:
+        acl: [{grantee: "http://acs.amazonaws.com/groups/global/AuthenticatedUsers", permission: WRITE}]
+        policy: null
+        public_access_block: null
+        account_public_access_block: null
+
+  - id: CS-AWS-S3-003
+    title: S3 public access block is not fully enabled
+    resource: aws.s3.bucket
+    severity: medium
+    category: storage
+    rationale: >-
+      The bucket is one policy edit away from being public. The block is a guard rail that stays in force when
+      somebody later pastes a permissive policy. Settings from the account level count.
+    remediation:
+      summary: Enable all four settings on the bucket, or once for the whole account.
+      cli: |
+        aws s3api put-public-access-block --bucket BUCKET \
+          --public-access-block-configuration BlockPublicAcls=true,IgnorePublicAcls=true,BlockPublicPolicy=true,RestrictPublicBuckets=true
+      terraform: |
+        resource "aws_s3_bucket" "example" {
+          bucket = "example"
+        }
+
+        resource "aws_s3_bucket_public_access_block" "example" {
+          bucket                  = aws_s3_bucket.example.id
+          block_public_acls       = true
+          ignore_public_acls      = true
+          block_public_policy     = true
+          restrict_public_buckets = true
+        }
+    frameworks: {cis_aws_3_0: ["2.1.4"]}
+    check:
+      all:
+        - {path: exposure.effective_block.block_public_acls, eq: true}
+        - {path: exposure.effective_block.ignore_public_acls, eq: true}
+        - {path: exposure.effective_block.block_public_policy, eq: true}
+        - {path: exposure.effective_block.restrict_public_buckets, eq: true}
+    tests:
+      pass:
+        acl: []
+        policy: null
+        public_access_block: null
+        account_public_access_block: {block_public_acls: true, ignore_public_acls: true, block_public_policy: true, restrict_public_buckets: true}
+      fail:
+        acl: []
+        policy: null
+        public_access_block: {block_public_acls: true, ignore_public_acls: true, block_public_policy: true, restrict_public_buckets: false}
+        account_public_access_block: null
+
+  - id: CS-AWS-S3-004
+    title: S3 bucket does not encrypt with a KMS key
+    resource: aws.s3.bucket
+    severity: low
+    category: encryption
+    rationale: >-
+      S3 encrypts new objects with its own keys by default. A KMS key adds a second permission check and an audit
+      record for every decryption, which matters for sensitive data.
+    remediation:
+      summary: Set default encryption to aws:kms, with a bucket key to limit KMS cost.
+      cli: |
+        aws s3api put-bucket-encryption --bucket BUCKET --server-side-encryption-configuration \
+          '{"Rules":[{"ApplyServerSideEncryptionByDefault":{"SSEAlgorithm":"aws:kms"},"BucketKeyEnabled":true}]}'
+      terraform: |
+        resource "aws_s3_bucket" "example" {
+          bucket = "example"
+        }
+
+        resource "aws_s3_bucket_server_side_encryption_configuration" "example" {
+          bucket = aws_s3_bucket.example.id
+          rule {
+            apply_server_side_encryption_by_default {
+              sse_algorithm = "aws:kms"
+            }
+            bucket_key_enabled = true
+          }
+        }
+    check: {path: encryption.algorithm, in: ["aws:kms", "aws:kms:dsse"]}
+    tests:
+      pass: {encryption: {algorithm: "aws:kms", kms_key_id: null}}
+      fail: {encryption: {algorithm: AES256, kms_key_id: null}}
+
+  - id: CS-AWS-S3-005
+    title: S3 bucket versioning is off
+    resource: aws.s3.bucket
+    severity: medium
+    category: storage
+    rationale: Without versions, an overwrite, an accidental delete or ransomware is permanent.
+    remediation:
+      summary: Enable versioning and add a lifecycle rule that expires old versions.
+      cli: aws s3api put-bucket-versioning --bucket BUCKET --versioning-configuration Status=Enabled
+      terraform: |
+        resource "aws_s3_bucket" "example" {
+          bucket = "example"
+        }
+
+        resource "aws_s3_bucket_versioning" "example" {
+          bucket = aws_s3_bucket.example.id
+          versioning_configuration {
+            status = "Enabled"
+          }
+        }
+    check: {path: versioning.status, eq: Enabled}
+    tests:
+      pass: {versioning: {status: Enabled, mfa_delete: false}}
+      fail: {versioning: {status: Suspended, mfa_delete: false}}
+
+  - id: CS-AWS-S3-006
+    title: S3 server access logging is off
+    resource: aws.s3.bucket
+    severity: low
+    category: logging
+    rationale: After a leak, access logs are often the only way to tell which objects were taken and by whom.
+    remediation:
+      summary: Send access logs to a separate bucket that the workload cannot write to.
+      cli: |
+        aws s3api put-bucket-logging --bucket BUCKET --bucket-logging-status \
+          '{"LoggingEnabled":{"TargetBucket":"LOG_BUCKET","TargetPrefix":"BUCKET/"}}'
+      terraform: |
+        resource "aws_s3_bucket" "example" {
+          bucket = "example"
+        }
+
+        resource "aws_s3_bucket_logging" "example" {
+          bucket        = aws_s3_bucket.example.id
+          target_bucket = "example-access-logs"
+          target_prefix = "example/"
+        }
+    check: {path: logging.enabled, eq: true}
+    tests:
+      pass: {logging: {enabled: true, target_bucket: logs}}
+      fail: {logging: {enabled: false, target_bucket: null}}
+
+  - id: CS-AWS-S3-007
+    title: S3 bucket policy does not require TLS
+    resource: aws.s3.bucket
+    severity: medium
+    category: encryption
+    rationale: S3 still answers plain HTTP. A deny on aws:SecureTransport stops data and signed URLs crossing networks in clear text.
+    remediation:
+      summary: Add a statement that denies every request made without TLS.
+      cli: aws s3api put-bucket-policy --bucket BUCKET --policy file://require-tls.json
+      terraform: |
+        resource "aws_s3_bucket" "example" {
+          bucket = "example"
+        }
+
+        resource "aws_s3_bucket_policy" "example" {
+          bucket = aws_s3_bucket.example.id
+          policy = jsonencode({
+            Version = "2012-10-17"
+            Statement = [{
+              Sid       = "RequireTLS"
+              Effect    = "Deny"
+              Principal = "*"
+              Action    = "s3:*"
+              Resource  = ["arn:aws:s3:::example", "arn:aws:s3:::example/*"]
+              Condition = { Bool = { "aws:SecureTransport" = "false" } }
+            }]
+          })
+        }
+    frameworks: {cis_aws_3_0: ["2.1.1"]}
+    check: {path: requires_tls, eq: true}
+    tests:
+      pass:
+        policy: {Statement: [{Effect: Deny, Principal: "*", Action: "s3:*", Resource: "*", Condition: {Bool: {"aws:SecureTransport": "false"}}}]}
+      fail: {policy: null}
+
+  - id: CS-AWS-EBS-001
+    title: EBS volume is not encrypted
+    resource: aws.ec2.volume
+    severity: medium
+    category: encryption
+    rationale: Snapshots of an unencrypted volume can be shared or copied with their contents in clear.
+    remediation:
+      summary: Copy the volume's snapshot with encryption and replace the volume. Encryption cannot be switched on in place.
+      cli: |
+        aws ec2 copy-snapshot --source-region REGION --source-snapshot-id SNAPSHOT --encrypted
+        aws ec2 create-volume --snapshot-id ENCRYPTED_SNAPSHOT --availability-zone AZ
+      terraform: |
+        resource "aws_ebs_volume" "example" {
+          availability_zone = "eu-west-1a"
+          size              = 20
+          encrypted         = true
+        }
+    check: {path: encrypted, eq: true}
+    tests:
+      pass: {encrypted: true}
+      fail: {encrypted: false}
+
+  - id: CS-AWS-EBS-002
+    title: EBS encryption by default is off in a region
+    resource: aws.ec2.region_settings
+    severity: low
+    category: encryption
+    rationale: The regional default catches volumes created by hand or by tools that do not set the encryption flag.
+    remediation:
+      summary: Turn on encryption by default in each region you use.
+      cli: aws ec2 enable-ebs-encryption-by-default --region REGION
+      terraform: |
+        resource "aws_ebs_encryption_by_default" "example" {
+          enabled = true
+        }
+    frameworks: {cis_aws_3_0: ["2.2.1"]}
+    check: {path: ebs_encryption_by_default, eq: true}
+    tests:
+      pass: {ebs_encryption_by_default: true}
+      fail: {ebs_encryption_by_default: false}
+
+  - id: CS-AWS-RDS-001
+    title: RDS instance has a public endpoint
+    resource: aws.rds.instance
+    severity: high
+    category: database
+    rationale: A public address leaves one security group rule between the internet and the database login prompt.
+    remediation:
+      summary: Disable public accessibility and reach the database from inside the VPC.
+      cli: aws rds modify-db-instance --db-instance-identifier DB --no-publicly-accessible --apply-immediately
+      terraform: |
+        resource "aws_db_instance" "example" {
+          identifier          = "example"
+          engine              = "postgres"
+          instance_class      = "db.t4g.micro"
+          allocated_storage   = 20
+          publicly_accessible = false
+        }
+    frameworks: {cis_aws_3_0: ["2.3.3"]}
+    check: {path: publicly_accessible, eq: false}
+    tests:
+      pass: {publicly_accessible: false}
+      fail: {publicly_accessible: true}
+
+  - id: CS-AWS-RDS-002
+    title: RDS storage is not encrypted
+    resource: aws.rds.instance
+    severity: high
+    category: encryption
+    rationale: Backups, replicas and snapshots inherit the setting, so one unencrypted instance spreads clear-text copies.
+    remediation:
+      summary: Restore an encrypted copy of a snapshot into a new instance and cut over.
+      cli: |
+        aws rds copy-db-snapshot --source-db-snapshot-identifier SNAPSHOT --target-db-snapshot-identifier SNAPSHOT-enc --kms-key-id alias/aws/rds
+        aws rds restore-db-instance-from-db-snapshot --db-instance-identifier DB-enc --db-snapshot-identifier SNAPSHOT-enc
+      terraform: |
+        resource "aws_db_instance" "example" {
+          identifier        = "example"
+          engine            = "postgres"
+          instance_class    = "db.t4g.micro"
+          allocated_storage = 20
+          storage_encrypted = true
+        }
+    frameworks: {cis_aws_3_0: ["2.3.1"]}
+    check: {path: storage_encrypted, eq: true}
+    tests:
+      pass: {storage_encrypted: true}
+      fail: {storage_encrypted: false}
+
+  - id: CS-AWS-RDS-003
+    title: RDS automated backups are kept for less than 7 days
+    resource: aws.rds.instance
+    severity: medium
+    category: database
+    rationale: A short retention window can expire before anyone notices that data was corrupted or deleted.
+    remediation:
+      summary: Keep automated backups for at least 7 days.
+      cli: aws rds modify-db-instance --db-instance-identifier DB --backup-retention-period 7
+      terraform: |
+        resource "aws_db_instance" "example" {
+          identifier              = "example"
+          engine                  = "postgres"
+          instance_class          = "db.t4g.micro"
+          allocated_storage       = 20
+          backup_retention_period = 7
+        }
+    check: {path: backup_retention_days, gte: 7}
+    tests:
+      pass: {backup_retention_days: 7}
+      fail: {backup_retention_days: 0}
+
+  - id: CS-AWS-RDS-004
+    title: RDS automatic minor version upgrades are off
+    resource: aws.rds.instance
+    severity: low
+    category: database
+    rationale: Minor releases carry the engine's security fixes.
+    remediation:
+      summary: Enable automatic minor version upgrades.
+      cli: aws rds modify-db-instance --db-instance-identifier DB --auto-minor-version-upgrade
+      terraform: |
+        resource "aws_db_instance" "example" {
+          identifier                 = "example"
+          engine                     = "postgres"
+          instance_class             = "db.t4g.micro"
+          allocated_storage          = 20
+          auto_minor_version_upgrade = true
+        }
+    frameworks: {cis_aws_3_0: ["2.3.2"]}
+    check: {path: auto_minor_version_upgrade, eq: true}
+    tests:
+      pass: {auto_minor_version_upgrade: true}
+      fail: {auto_minor_version_upgrade: false}
+
+  - id: CS-AWS-SEC-001
+    title: Secret can be read by any AWS principal
+    resource: aws.secretsmanager.secret
+    severity: critical
+    category: identity
+    rationale: The secret's resource policy allows everyone to call GetSecretValue with no condition that ties the caller to you.
+    remediation:
+      summary: Remove the wildcard principal and name the roles that need the secret.
+      cli: aws secretsmanager put-resource-policy --secret-id SECRET --resource-policy file://policy.json --block-public-policy
+      terraform: |
+        resource "aws_secretsmanager_secret" "example" {
+          name = "example"
+        }
+    check: {path: public, eq: false}
+    tests:
+      pass: {policy: {Statement: [{Effect: Allow, Principal: "*", Action: "secretsmanager:GetSecretValue", Resource: "*", Condition: {StringEquals: {"aws:PrincipalOrgID": o-example}}}]}}
+      fail: {policy: {Statement: [{Effect: Allow, Principal: {AWS: "*"}, Action: "secretsmanager:*", Resource: "*"}]}}
+
+  - id: CS-AWS-SEC-002
+    title: Secret is not rotated automatically
+    resource: aws.secretsmanager.secret
+    severity: low
+    category: identity
+    rationale: A leaked credential that never changes stays useful to an attacker indefinitely.
+    remediation:
+      summary: Attach a rotation function and a schedule.
+      cli: aws secretsmanager rotate-secret --secret-id SECRET --rotation-lambda-arn FUNCTION_ARN --rotation-rules AutomaticallyAfterDays=30
+      terraform: |
+        resource "aws_secretsmanager_secret" "example" {
+          name = "example"
+        }
+
+        resource "aws_secretsmanager_secret_rotation" "example" {
+          secret_id           = aws_secretsmanager_secret.example.id
+          rotation_lambda_arn = "arn:aws:lambda:eu-west-1:111122223333:function:rotate"
+          rotation_rules {
+            automatically_after_days = 30
+          }
+        }
+    check: {path: rotation_enabled, eq: true}
+    tests:
+      pass: {rotation_enabled: true}
+      fail: {rotation_enabled: false}

@@ -1,0 +1,205 @@
+policies:
+  - id: CS-AWS-EC2-001
+    title: Security group opens SSH or RDP to the internet
+    resource: aws.ec2.security_group
+    severity: high
+    category: network
+    rationale: Remote administration ports are scanned constantly. One weak credential or unpatched daemon gives a shell.
+    remediation:
+      summary: Remove the rule. Use Session Manager, or restrict the source to your VPN range.
+      cli: aws ec2 revoke-security-group-ingress --group-id SG --protocol tcp --port 22 --cidr 0.0.0.0/0
+      terraform: |
+        resource "aws_security_group" "example" {
+          name = "example"
+          ingress {
+            protocol    = "tcp"
+            from_port   = 22
+            to_port     = 22
+            cidr_blocks = ["10.0.0.0/8"]
+          }
+        }
+    frameworks: {cis_aws_3_0: ["5.2", "5.3"]}
+    check:
+      all:
+        - {path: network.admin_ipv4, eq: false}
+        - {path: network.admin_ipv6, eq: false}
+    tests:
+      pass: {ingress: [{protocol: tcp, from_port: 22, to_port: 22, sources: ["10.0.0.0/8"]}]}
+      fail: {ingress: [{protocol: tcp, from_port: 0, to_port: 1024, sources: ["::/0"]}]}
+
+  - id: CS-AWS-EC2-002
+    title: Security group opens a database port to the internet
+    resource: aws.ec2.security_group
+    severity: high
+    category: network
+    rationale: Databases and caches are built for trusted networks. Exposed ones are found and ransomed within hours.
+    remediation:
+      summary: Allow the port only from the application's security group.
+      cli: |
+        aws ec2 revoke-security-group-ingress --group-id SG --protocol tcp --port 5432 --cidr 0.0.0.0/0
+        aws ec2 authorize-security-group-ingress --group-id SG --protocol tcp --port 5432 --source-group APP_SG
+      terraform: |
+        resource "aws_security_group" "example" {
+          name = "example"
+          ingress {
+            protocol        = "tcp"
+            from_port       = 5432
+            to_port         = 5432
+            security_groups = ["sg-0123456789abcdef0"]
+          }
+        }
+    check: {path: network.database_ports, empty: true}
+    tests:
+      pass: {ingress: [{protocol: tcp, from_port: 443, to_port: 443, sources: ["0.0.0.0/0"]}]}
+      fail: {ingress: [{protocol: tcp, from_port: 5432, to_port: 5432, sources: ["0.0.0.0/1", "128.0.0.0/1"]}]}
+
+  - id: CS-AWS-EC2-003
+    title: Security group opens every port to the internet
+    resource: aws.ec2.security_group
+    severity: critical
+    category: network
+    rationale: Any service that starts listening on an attached machine becomes public the moment it starts.
+    remediation:
+      summary: Replace the rule with the specific ports the service offers.
+      cli: aws ec2 revoke-security-group-ingress --group-id SG --protocol all --cidr 0.0.0.0/0
+      terraform: |
+        resource "aws_security_group" "example" {
+          name = "example"
+          ingress {
+            protocol    = "tcp"
+            from_port   = 443
+            to_port     = 443
+            cidr_blocks = ["0.0.0.0/0"]
+          }
+        }
+    check: {path: network.all_ports, eq: false}
+    tests:
+      pass: {ingress: [{protocol: tcp, from_port: 443, to_port: 443, sources: ["0.0.0.0/0"]}]}
+      fail: {ingress: [{protocol: "-1", from_port: null, to_port: null, sources: ["0.0.0.0/0"]}]}
+
+  - id: CS-AWS-EC2-004
+    title: Default security group allows traffic
+    resource: aws.ec2.security_group
+    severity: low
+    category: network
+    rationale: Resources launched without a group fall into the default one. If it is empty, forgetting a group fails closed.
+    remediation:
+      summary: Remove every ingress and egress rule from the default group and use named groups.
+      cli: aws ec2 revoke-security-group-ingress --group-id SG --source-group SG --protocol all
+      terraform: |
+        resource "aws_default_security_group" "example" {
+          vpc_id = "vpc-0123456789abcdef0"
+        }
+    frameworks: {cis_aws_3_0: ["5.4"]}
+    when: {path: is_default, eq: true}
+    check:
+      all:
+        - {path: ingress, empty: true}
+        - {path: egress, empty: true}
+    tests:
+      pass: {is_default: true, ingress: [], egress: []}
+      fail: {is_default: true, ingress: [{protocol: "-1", from_port: null, to_port: null, sources: [], source_groups: [sg-1]}], egress: []}
+
+  - id: CS-AWS-EC2-005
+    title: EC2 instance accepts IMDSv1
+    resource: aws.ec2.instance
+    severity: high
+    category: compute
+    rationale: >-
+      With version 1 of the metadata service, a single server-side request forgery bug is enough to steal the
+      instance role's credentials. Version 2 requires a session token that such bugs usually cannot obtain.
+    remediation:
+      summary: Require session tokens for the metadata service.
+      cli: aws ec2 modify-instance-metadata-options --instance-id INSTANCE --http-tokens required --http-endpoint enabled
+      terraform: |
+        resource "aws_instance" "example" {
+          ami           = "ami-0123456789abcdef0"
+          instance_type = "t4g.micro"
+          metadata_options {
+            http_tokens = "required"
+          }
+        }
+    frameworks: {cis_aws_3_0: ["5.6"]}
+    check:
+      any:
+        - {path: imds.tokens_required, eq: true}
+        - {path: imds.enabled, eq: false}
+    tests:
+      pass: {imds: {enabled: true, tokens_required: true}}
+      fail: {imds: {enabled: true, tokens_required: false}}
+
+  - id: CS-AWS-VPC-001
+    title: VPC flow logs are off
+    resource: aws.ec2.vpc
+    severity: medium
+    category: logging
+    rationale: Without flow logs there is no record of which machine talked to which address during an incident.
+    remediation:
+      summary: Create a flow log for the VPC. Rejected traffic alone is a cheap start.
+      cli: |
+        aws ec2 create-flow-logs --resource-type VPC --resource-ids VPC --traffic-type REJECT \
+          --log-group-name vpc-flow --deliver-logs-permission-arn ROLE_ARN
+    frameworks: {cis_aws_3_0: ["3.7"]}
+    check: {path: flow_logs_enabled, eq: true}
+    tests:
+      pass: {flow_logs_enabled: true}
+      fail: {flow_logs_enabled: false}
+
+  - id: CS-AWS-LOG-001
+    title: No active multi-region CloudTrail trail
+    resource: aws.account
+    severity: high
+    category: logging
+    rationale: Activity in a region nobody watches leaves no trace, and attackers pick exactly those regions.
+    remediation:
+      summary: Create one multi-region trail that delivers to a protected bucket and start logging.
+      cli: |
+        aws cloudtrail create-trail --name org-trail --s3-bucket-name LOG_BUCKET --is-multi-region-trail --enable-log-file-validation
+        aws cloudtrail start-logging --name org-trail
+    frameworks: {cis_aws_3_0: ["3.1"]}
+    check: {path: multi_region_trail_logging, eq: true}
+    tests:
+      pass: {multi_region_trail_logging: true}
+      fail: {multi_region_trail_logging: false}
+
+  - id: CS-AWS-LOG-002
+    title: CloudTrail log file validation is off
+    resource: aws.cloudtrail.trail
+    severity: medium
+    category: logging
+    rationale: Digest files make it possible to prove that log files were not edited or deleted afterwards.
+    remediation:
+      summary: Enable log file validation on the trail.
+      cli: aws cloudtrail update-trail --name TRAIL --enable-log-file-validation
+      terraform: |
+        resource "aws_cloudtrail" "example" {
+          name                       = "example"
+          s3_bucket_name             = "example-trail"
+          enable_log_file_validation = true
+        }
+    frameworks: {cis_aws_3_0: ["3.2"]}
+    check: {path: log_file_validation, eq: true}
+    tests:
+      pass: {log_file_validation: true}
+      fail: {log_file_validation: false}
+
+  - id: CS-AWS-LOG-003
+    title: CloudTrail logs are not encrypted with a KMS key
+    resource: aws.cloudtrail.trail
+    severity: low
+    category: encryption
+    rationale: With a KMS key, reading the audit log needs permission on the key as well as on the bucket.
+    remediation:
+      summary: Set a KMS key on the trail whose policy lets CloudTrail encrypt and auditors decrypt.
+      cli: aws cloudtrail update-trail --name TRAIL --kms-key-id KEY_ARN
+      terraform: |
+        resource "aws_cloudtrail" "example" {
+          name           = "example"
+          s3_bucket_name = "example-trail"
+          kms_key_id     = "arn:aws:kms:eu-west-1:111122223333:key/00000000-0000-0000-0000-000000000000"
+        }
+    frameworks: {cis_aws_3_0: ["3.5"]}
+    check: {path: kms_key_id, exists: true}
+    tests:
+      pass: {kms_key_id: "arn:aws:kms:eu-west-1:111122223333:key/1"}
+      fail: {kms_key_id: null}

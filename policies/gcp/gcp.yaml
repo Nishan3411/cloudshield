@@ -1,0 +1,369 @@
+policies:
+  - id: CS-GCP-GCS-001
+    title: Cloud Storage bucket is open to the public
+    resource: gcp.storage.bucket
+    severity: critical
+    category: storage
+    rationale: A binding for allUsers or allAuthenticatedUsers lets anyone, or anyone with a Google account, reach the objects.
+    remediation:
+      summary: Remove the public member and enforce public access prevention.
+      cli: |
+        gcloud storage buckets remove-iam-policy-binding gs://BUCKET --member=allUsers --role=roles/storage.objectViewer
+        gcloud storage buckets update gs://BUCKET --public-access-prevention
+      terraform: |
+        resource "google_storage_bucket" "example" {
+          name                     = "example"
+          location                 = "EU"
+          public_access_prevention = "enforced"
+        }
+    frameworks: {cis_gcp_2_0: ["5.1"]}
+    check: {path: exposure.public, eq: false}
+    tests:
+      pass: {public_access_prevention: enforced, iam_bindings: [{role: roles/storage.objectViewer, members: [allUsers]}], acl: []}
+      fail: {public_access_prevention: inherited, iam_bindings: [{role: roles/storage.objectViewer, members: [allUsers]}], acl: []}
+
+  - id: CS-GCP-GCS-002
+    title: Uniform bucket-level access is off
+    resource: gcp.storage.bucket
+    severity: medium
+    category: storage
+    rationale: With object ACLs in play, a single object can be public even though the bucket's IAM policy looks private.
+    remediation:
+      summary: Enable uniform bucket-level access so that IAM is the only access control.
+      cli: gcloud storage buckets update gs://BUCKET --uniform-bucket-level-access
+      terraform: |
+        resource "google_storage_bucket" "example" {
+          name                        = "example"
+          location                    = "EU"
+          uniform_bucket_level_access = true
+        }
+    frameworks: {cis_gcp_2_0: ["5.2"]}
+    check: {path: uniform_access, eq: true}
+    tests:
+      pass: {uniform_access: true}
+      fail: {uniform_access: false}
+
+  - id: CS-GCP-GCS-003
+    title: Cloud Storage bucket versioning is off
+    resource: gcp.storage.bucket
+    severity: low
+    category: storage
+    rationale: Without versions, an overwrite or delete cannot be undone.
+    remediation:
+      summary: Enable object versioning.
+      cli: gcloud storage buckets update gs://BUCKET --versioning
+      terraform: |
+        resource "google_storage_bucket" "example" {
+          name     = "example"
+          location = "EU"
+          versioning {
+            enabled = true
+          }
+        }
+    check: {path: versioning, eq: true}
+    tests:
+      pass: {versioning: true}
+      fail: {versioning: false}
+
+  - id: CS-GCP-NET-001
+    title: Firewall rule opens SSH to the internet
+    resource: gcp.compute.firewall
+    severity: high
+    category: network
+    rationale: Internet-facing SSH is scanned constantly. Identity-Aware Proxy gives the same access without a public port.
+    remediation:
+      summary: Restrict the source to the Identity-Aware Proxy range or your VPN.
+      cli: gcloud compute firewall-rules update RULE --source-ranges=35.235.240.0/20
+      terraform: |
+        resource "google_compute_firewall" "example" {
+          name          = "example"
+          network       = "app"
+          source_ranges = ["35.235.240.0/20"]
+          allow {
+            protocol = "tcp"
+            ports    = ["22"]
+          }
+        }
+    frameworks: {cis_gcp_2_0: ["3.6"]}
+    when: {all: [{path: direction, eq: INGRESS}, {path: disabled, eq: false}]}
+    check: {path: network.ssh, eq: false}
+    tests:
+      pass: {direction: INGRESS, disabled: false, rules: [{access: allow, priority: 1000, protocol: tcp, from_port: 22, to_port: 22, sources: ["35.235.240.0/20"]}]}
+      fail: {direction: INGRESS, disabled: false, rules: [{access: allow, priority: 1000, protocol: tcp, from_port: 22, to_port: 22, sources: ["0.0.0.0/0"]}]}
+
+  - id: CS-GCP-NET-002
+    title: Firewall rule opens RDP to the internet
+    resource: gcp.compute.firewall
+    severity: high
+    category: network
+    rationale: Exposed RDP is a common first step in ransomware incidents.
+    remediation:
+      summary: Restrict the source to the Identity-Aware Proxy range or your VPN.
+      cli: gcloud compute firewall-rules update RULE --source-ranges=35.235.240.0/20
+      terraform: |
+        resource "google_compute_firewall" "example" {
+          name          = "example"
+          network       = "app"
+          source_ranges = ["35.235.240.0/20"]
+          allow {
+            protocol = "tcp"
+            ports    = ["3389"]
+          }
+        }
+    frameworks: {cis_gcp_2_0: ["3.7"]}
+    when: {all: [{path: direction, eq: INGRESS}, {path: disabled, eq: false}]}
+    check: {path: network.rdp, eq: false}
+    tests:
+      pass: {direction: INGRESS, disabled: false, rules: [{access: allow, priority: 1000, protocol: tcp, from_port: 443, to_port: 443, sources: ["0.0.0.0/0"]}]}
+      fail: {direction: INGRESS, disabled: false, rules: [{access: allow, priority: 1000, protocol: all, from_port: null, to_port: null, sources: ["0.0.0.0/0"]}]}
+
+  - id: CS-GCP-NET-003
+    title: Project still has the default network
+    resource: gcp.compute.network
+    severity: low
+    category: network
+    rationale: The default network comes with permissive firewall rules and subnets in every region.
+    remediation:
+      summary: Move workloads to a custom network and delete the default one.
+      cli: gcloud compute networks delete default
+      terraform: |
+        resource "google_compute_network" "example" {
+          name                    = "app"
+          auto_create_subnetworks = false
+        }
+    frameworks: {cis_gcp_2_0: ["3.1"]}
+    check: {path: name, ne: default}
+    tests:
+      pass: {name: app}
+      fail: {name: default}
+
+  - id: CS-GCP-VM-001
+    title: Instance runs as the default service account
+    resource: gcp.compute.instance
+    severity: medium
+    category: identity
+    rationale: The default Compute Engine account is shared by every instance and often still holds the Editor role.
+    remediation:
+      summary: Create a service account for the workload with only the roles it needs.
+      cli: gcloud compute instances set-service-account INSTANCE --service-account=APP_ACCOUNT --scopes=cloud-platform
+      terraform: |
+        resource "google_compute_instance" "example" {
+          name         = "example"
+          machine_type = "e2-micro"
+          zone         = "europe-west1-b"
+          service_account {
+            email  = "app@example-project.iam.gserviceaccount.com"
+            scopes = ["cloud-platform"]
+          }
+        }
+    frameworks: {cis_gcp_2_0: ["4.1"]}
+    check: {path: uses_default_service_account, eq: false}
+    tests:
+      pass: {service_account: app@example-project.iam.gserviceaccount.com, scopes: []}
+      fail: {service_account: 123456789012-compute@developer.gserviceaccount.com, scopes: []}
+
+  - id: CS-GCP-VM-002
+    title: Default service account has full API access
+    resource: gcp.compute.instance
+    severity: high
+    category: identity
+    rationale: The default account together with the cloud-platform scope hands every API the account can use to anyone who gets code running on the machine.
+    remediation:
+      summary: Use a dedicated service account, or reduce the access scopes.
+      cli: gcloud compute instances set-service-account INSTANCE --service-account=APP_ACCOUNT --scopes=cloud-platform
+      terraform: |
+        resource "google_compute_instance" "example" {
+          name         = "example"
+          machine_type = "e2-micro"
+          zone         = "europe-west1-b"
+          service_account {
+            email  = "app@example-project.iam.gserviceaccount.com"
+            scopes = ["cloud-platform"]
+          }
+        }
+    frameworks: {cis_gcp_2_0: ["4.2"]}
+    check: {path: default_account_full_access, eq: false}
+    tests:
+      pass: {service_account: app@example-project.iam.gserviceaccount.com, scopes: ["https://www.googleapis.com/auth/cloud-platform"]}
+      fail: {service_account: 123456789012-compute@developer.gserviceaccount.com, scopes: ["https://www.googleapis.com/auth/cloud-platform"]}
+
+  - id: CS-GCP-VM-003
+    title: Instance has a public IP address
+    resource: gcp.compute.instance
+    severity: medium
+    category: network
+    rationale: Every public address is attack surface. Load balancers and Cloud NAT cover most reasons to have one.
+    remediation:
+      summary: Remove the external address and use a load balancer, Cloud NAT or Identity-Aware Proxy.
+      cli: gcloud compute instances delete-access-config INSTANCE --access-config-name="External NAT"
+      terraform: |
+        resource "google_compute_instance" "example" {
+          name         = "example"
+          machine_type = "e2-micro"
+          zone         = "europe-west1-b"
+          network_interface {
+            subnetwork = "app"
+          }
+        }
+    frameworks: {cis_gcp_2_0: ["4.9"]}
+    check: {path: has_external_ip, eq: false}
+    tests:
+      pass: {has_external_ip: false}
+      fail: {has_external_ip: true}
+
+  - id: CS-GCP-VM-004
+    title: Interactive serial console is enabled
+    resource: gcp.compute.instance
+    severity: medium
+    category: compute
+    rationale: The serial console ignores firewall rules, so it can be reached from any address with a valid key.
+    remediation:
+      summary: Turn the serial port off when you are not debugging a boot problem.
+      cli: gcloud compute instances add-metadata INSTANCE --metadata=serial-port-enable=false
+      terraform: |
+        resource "google_compute_instance" "example" {
+          name         = "example"
+          machine_type = "e2-micro"
+          zone         = "europe-west1-b"
+          metadata = {
+            serial-port-enable = "false"
+          }
+        }
+    frameworks: {cis_gcp_2_0: ["4.5"]}
+    check: {path: serial_port_enabled, eq: false}
+    tests:
+      pass: {serial_port_enabled: false}
+      fail: {serial_port_enabled: true}
+
+  - id: CS-GCP-SQL-001
+    title: Cloud SQL accepts connections from any address
+    resource: gcp.sql.instance
+    severity: high
+    category: database
+    rationale: An authorised network of 0.0.0.0/0 leaves only the database password between the internet and the data.
+    remediation:
+      summary: Remove the wide network and connect through the Cloud SQL Auth Proxy or a private IP.
+      cli: gcloud sql instances patch INSTANCE --clear-authorized-networks
+      terraform: |
+        resource "google_sql_database_instance" "example" {
+          name             = "example"
+          database_version = "POSTGRES_16"
+          settings {
+            tier = "db-f1-micro"
+            ip_configuration {
+              ipv4_enabled = false
+            }
+          }
+        }
+    frameworks: {cis_gcp_2_0: ["6.5"]}
+    check: {path: open_to_internet, eq: false}
+    tests:
+      pass: {public_ip: true, authorized_networks: ["203.0.113.0/24"]}
+      fail: {public_ip: true, authorized_networks: ["0.0.0.0/0"]}
+
+  - id: CS-GCP-SQL-002
+    title: Cloud SQL does not require TLS
+    resource: gcp.sql.instance
+    severity: medium
+    category: encryption
+    rationale: Clients that connect without TLS send credentials and rows in clear text.
+    remediation:
+      summary: Set the SSL mode to encrypted only.
+      cli: gcloud sql instances patch INSTANCE --ssl-mode=ENCRYPTED_ONLY
+      terraform: |
+        resource "google_sql_database_instance" "example" {
+          name             = "example"
+          database_version = "POSTGRES_16"
+          settings {
+            tier = "db-f1-micro"
+            ip_configuration {
+              ssl_mode = "ENCRYPTED_ONLY"
+            }
+          }
+        }
+    frameworks: {cis_gcp_2_0: ["6.4"]}
+    check: {path: require_tls, eq: true}
+    tests:
+      pass: {require_tls: true}
+      fail: {require_tls: false}
+
+  - id: CS-GCP-SQL-003
+    title: Cloud SQL automated backups are off
+    resource: gcp.sql.instance
+    severity: medium
+    category: database
+    rationale: Without automated backups a bad migration or a deleted table is permanent.
+    remediation:
+      summary: Enable automated backups.
+      cli: gcloud sql instances patch INSTANCE --backup-start-time=02:00
+      terraform: |
+        resource "google_sql_database_instance" "example" {
+          name             = "example"
+          database_version = "POSTGRES_16"
+          settings {
+            tier = "db-f1-micro"
+            backup_configuration {
+              enabled = true
+            }
+          }
+        }
+    frameworks: {cis_gcp_2_0: ["6.7"]}
+    check: {path: backups_enabled, eq: true}
+    tests:
+      pass: {backups_enabled: true}
+      fail: {backups_enabled: false}
+
+  - id: CS-GCP-IAM-001
+    title: Service account has user-managed keys
+    resource: gcp.iam.service_account
+    severity: medium
+    category: identity
+    rationale: A downloaded key file is a password that never expires. Attached accounts and workload identity need no file.
+    remediation:
+      summary: Move the workload to an attached service account or workload identity federation, then delete the key.
+      cli: gcloud iam service-accounts keys delete KEY_ID --iam-account=ACCOUNT
+    frameworks: {cis_gcp_2_0: ["1.4"]}
+    check: {path: user_managed_keys, empty: true}
+    tests:
+      pass: {user_managed_keys: []}
+      fail: {user_managed_keys: [{id_suffix: ab12, created_at: "2024-01-01T00:00:00Z"}]}
+
+  - id: CS-GCP-IAM-002
+    title: Service account has an administrator role
+    resource: gcp.iam.service_account
+    severity: high
+    category: identity
+    rationale: Owner, Editor and admin roles on a machine identity turn any compromise of the workload into control of the project.
+    remediation:
+      summary: Replace the role with predefined or custom roles that match what the workload does.
+      cli: gcloud projects remove-iam-policy-binding PROJECT --member=serviceAccount:ACCOUNT --role=roles/editor
+    frameworks: {cis_gcp_2_0: ["1.5"]}
+    check: {path: admin_roles, empty: true}
+    tests:
+      pass: {project_roles: [roles/storage.objectViewer]}
+      fail: {project_roles: [roles/editor]}
+
+  - id: CS-GCP-KMS-001
+    title: Cloud KMS key is not rotated within 90 days
+    resource: gcp.kms.key
+    severity: low
+    category: encryption
+    rationale: Regular rotation limits how much data any single key version protects.
+    remediation:
+      summary: Set a rotation period of 90 days or less.
+      cli: gcloud kms keys update KEY --keyring=RING --location=LOCATION --rotation-period=90d --next-rotation-time=TIME
+      terraform: |
+        resource "google_kms_crypto_key" "example" {
+          name            = "example"
+          key_ring        = "projects/example/locations/global/keyRings/example"
+          rotation_period = "7776000s"
+        }
+    frameworks: {cis_gcp_2_0: ["1.10"]}
+    when: {path: purpose, eq: ENCRYPT_DECRYPT}
+    check:
+      all:
+        - {path: rotation_period_days, exists: true}
+        - {path: rotation_period_days, lte: 90}
+    tests:
+      pass: {purpose: ENCRYPT_DECRYPT, rotation_period_days: 90}
+      fail: {purpose: ENCRYPT_DECRYPT, rotation_period_days: null}

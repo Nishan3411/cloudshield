@@ -1,0 +1,24 @@
+# Known AWS privilege escalation techniques, as data. "kind" selects the resolver in
+# backend/cloudshield/analysis/escalation.py that works out who or what the technique reaches.
+techniques:
+  - {id: attach-user-policy, kind: self_admin, applies_to: user, actions: [iam:AttachUserPolicy], title: Attach an administrator policy to yourself}
+  - {id: put-user-policy, kind: self_admin, applies_to: user, actions: [iam:PutUserPolicy], title: Write an inline administrator policy on yourself}
+  - {id: attach-role-policy, kind: self_admin, applies_to: role, actions: [iam:AttachRolePolicy], title: Attach an administrator policy to your own role}
+  - {id: put-role-policy, kind: self_admin, applies_to: role, actions: [iam:PutRolePolicy], title: Write an inline administrator policy on your own role}
+  - {id: create-policy-version, kind: attached_policy, actions: [iam:CreatePolicyVersion], title: Replace the contents of a policy you already hold}
+  - {id: attach-group-policy, kind: own_group, actions: [iam:AttachGroupPolicy], title: Attach an administrator policy to a group you belong to}
+  - {id: put-group-policy, kind: own_group, actions: [iam:PutGroupPolicy], title: Write an inline administrator policy on a group you belong to}
+  - {id: add-user-to-group, kind: join_group, applies_to: user, actions: [iam:AddUserToGroup], title: Join a more powerful group}
+  - {id: create-access-key, kind: take_user, actions: [iam:CreateAccessKey], title: Create an access key for another user}
+  - {id: create-login-profile, kind: take_user, console: false, actions: [iam:CreateLoginProfile], title: Set a console password for a user who has none}
+  - {id: update-login-profile, kind: take_user, console: true, actions: [iam:UpdateLoginProfile], title: Reset another user's console password}
+  - {id: update-assume-role-policy, kind: take_role, actions: [iam:UpdateAssumeRolePolicy], title: Rewrite a role's trust policy to include yourself}
+  - {id: assume-role, kind: assume_role, actions: [sts:AssumeRole], title: Assume a role that trusts you}
+  - {id: pass-role-ec2, kind: pass_role, service: ec2.amazonaws.com, actions: [ec2:RunInstances], title: Launch an instance with a more powerful role}
+  - {id: pass-role-lambda, kind: pass_role, service: lambda.amazonaws.com, actions: [lambda:CreateFunction, lambda:InvokeFunction], title: Create and run a function with a more powerful role}
+  - {id: pass-role-cloudformation, kind: pass_role, service: cloudformation.amazonaws.com, actions: [cloudformation:CreateStack], title: Create a stack that acts with a more powerful role}
+  - {id: pass-role-glue, kind: pass_role, service: glue.amazonaws.com, actions: [glue:CreateDevEndpoint], title: Create a Glue endpoint with a more powerful role}
+  - {id: pass-role-ecs, kind: pass_role, service: ecs-tasks.amazonaws.com, actions: [ecs:RegisterTaskDefinition, ecs:RunTask], title: Run a container task with a more powerful role}
+  - {id: update-function-code, kind: function_code, actions: [lambda:UpdateFunctionCode], title: Replace the code of a function that has a role}
+  - {id: ssm-send-command, kind: instance_command, actions: [ssm:SendCommand], title: Run commands on an instance and use its role}
+  - {id: ssm-start-session, kind: instance_command, actions: [ssm:StartSession], title: Open a shell on an instance and use its role}

@@ -1,0 +1,6 @@
+-r requirements.txt
+pytest==9.2.0
+hypothesis==6.179.0
+moto[server,s3,ec2,iam,rds,cloudtrail,kms,awslambda,secretsmanager]==5.2.7
+ruff==0.17.8
+pypdf==7.4.2
