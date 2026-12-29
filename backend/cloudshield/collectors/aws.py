@@ -67,8 +67,7 @@ class AwsCollector:
         self.out.append(Resource(uid, "aws", f"aws.{kind}", name, self.account, region, config, tags or {}))
 
     def _list(self, what: str, fn: Any) -> list[Any]:
-        got = self.reader.read(what, fn)
-        return [] if is_unknown(got) else got
+        return self.reader.listing(what, fn)
 
     def collect(self) -> Snapshot:
         try:
@@ -84,7 +83,7 @@ class AwsCollector:
             self._lambda(region)
             self._secrets(region)
         self._cloudtrail()
-        return Snapshot(self.account, "aws", self.out, self.reader.errors)
+        return Snapshot(self.account, "aws", self.out, self.reader.errors, self.reader.complete)
 
     # --- IAM ---------------------------------------------------------------------------------------------
 
@@ -98,7 +97,8 @@ class AwsCollector:
                     details[key] += page.get(key, [])
             return True
 
-        read("iam:GetAccountAuthorizationDetails", load)
+        if is_unknown(read("iam:GetAccountAuthorizationDetails", load)):
+            self.reader.complete = False
         inline = lambda items: [{"name": p["PolicyName"], "document": _document(p["PolicyDocument"])} for p in items or []]  # noqa: E731
         arns = lambda items: sorted(p["PolicyArn"] for p in items or [])  # noqa: E731
         used = {arn for key in ("UserDetailList", "GroupDetailList", "RoleDetailList") for d in details[key] for arn in arns(d.get("AttachedManagedPolicies"))}

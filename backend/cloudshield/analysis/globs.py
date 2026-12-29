@@ -22,10 +22,20 @@ def _literal(pattern: str) -> bool:
     return "*" not in pattern and "?" not in pattern
 
 
+@lru_cache(maxsize=65536)
+def _prefix(pattern: str) -> str:
+    """The literal text before the first wildcard."""
+    return re.split(r"[*?]", pattern, maxsplit=1)[0]
+
+
 @lru_cache(maxsize=262144)
 def intersects(a: str, b: str) -> bool:
     if a == b or a == "*" or b == "*":
         return True
+    pa, pb = _prefix(a), _prefix(b)
+    shared = min(len(pa), len(pb))
+    if pa[:shared] != pb[:shared]:
+        return False  # settles nearly every pair in a real account without the state search below
     if _literal(b):
         return _compiled(a).match(b) is not None
     if _literal(a):
@@ -37,6 +47,8 @@ def intersects(a: str, b: str) -> bool:
 def covers(a: str, b: str) -> bool:
     if a == b or a == "*":
         return True
+    if not b.startswith(_prefix(a)):
+        return False
     if _literal(b):
         return _compiled(a).match(b) is not None
     if _literal(a):

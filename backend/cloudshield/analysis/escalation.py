@@ -51,6 +51,8 @@ class EscalationAnalyzer:
         self.techniques = techniques
         self.functions = [r for r in resources if r.type == "aws.lambda.function" and r.config.get("role") in model.principals]
         self.instances = [r for r in resources if r.type == "aws.ec2.instance" and r.config.get("role") in model.principals]
+        # Roles that name AWS principals at all. Service-only trust is the common case and cannot match a user or role.
+        self.assumable = [arn for arn, trust in model.trust.items() if any(st.effect == "Allow" and (st.not_principal is not None or not isinstance(st.principal, dict) or "AWS" in st.principal) for st in trust)]
         self.policies = {r.uid for r in resources if r.type == "aws.iam.policy" and not r.config.get("aws_managed")}
 
     def edges(self) -> list[Step]:
@@ -59,7 +61,10 @@ class EscalationAnalyzer:
             if arn in self.model.admins:
                 continue
             for technique in self.techniques:
-                if technique.get("applies_to") in (None, principal.kind):
+                if technique.get("applies_to") not in (None, principal.kind):
+                    continue
+                # A trust policy can grant sts:AssumeRole on its own. Everything else needs an identity Allow.
+                if technique["kind"] == "assume_role" or all(principal.may_allow(a, "*") for a in technique["actions"]):
                     out += getattr(self, "_" + technique["kind"])(principal, technique)
         return _strongest(out)
 
@@ -132,8 +137,8 @@ class EscalationAnalyzer:
 
     def _assume_role(self, p: Principal, t: dict) -> list[Step]:
         out = []
-        for arn, role in self.model.roles.items():
-            trust = self.model.trust[arn]
+        for arn in self.assumable:
+            role, trust = self.model.roles[arn], self.model.trust[arn]
             if not any(st.effect == "Allow" and principal_match(st.principal, p) for st in trust):
                 continue
             result = evaluate_access(p, "sts:AssumeRole", arn, resource_policy=trust, resource_account=role.account_id, resource_policy_required=True)

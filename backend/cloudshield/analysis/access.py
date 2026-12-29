@@ -100,26 +100,32 @@ def is_admin(principal: Principal) -> bool:
     return all(evaluate_access(principal, action, "*").decision is Decision.ALLOWED for action in ADMIN_CANARIES)
 
 
-def access_to(principal: Principal, resource: Resource) -> dict[str, Result]:
+def access_to(principal: Principal, resource: Resource, policy: list[Statement]) -> dict[str, Result]:
+    """Results per access level. A level with nothing that could grant it is left out."""
     levels = ACCESS_LEVELS.get(resource.type)
     if not levels:
         return {}
-    raw = resource.config.get("policy")
-    policy = [] if raw is None or is_unknown(raw) else parse_policy(raw, "resource policy")
-    return {
-        level: evaluate_access(principal, action, pattern.format(arn=resource.uid), resource_policy=policy, resource_account=resource.account_id)
-        for level, (action, pattern) in levels.items()
-    }
+    out = {}
+    for level, (action, pattern) in levels.items():
+        target = pattern.format(arn=resource.uid)
+        if policy or principal.may_allow(action, target):
+            out[level] = evaluate_access(principal, action, target, resource_policy=policy, resource_account=resource.account_id)
+    return out
 
 
 def access_matrix(model: IamModel, resources: Iterable[Resource]) -> list[dict[str, Any]]:
     """One row per principal and data store where some access is possible."""
     targets = [r for r in resources if r.type in ACCESS_LEVELS]
+    policies = {r.uid: [] if is_unknown(r.config.get("policy")) else parse_policy(r.config.get("policy"), "resource policy") for r in targets}
     rows = []
+    with_policy = [r for r in targets if policies[r.uid]]
     for arn, principal in model.principals.items():
-        for resource in targets:
-            results = access_to(principal, resource)
+        kinds = {kind for kind, levels in ACCESS_LEVELS.items() if any(principal.may_allow(action, "*") for action, _ in levels.values())}
+        for resource in targets if kinds else with_policy:
+            if resource.type not in kinds and not policies[resource.uid]:
+                continue
+            results = access_to(principal, resource, policies[resource.uid])
             granted = {level: r.decision.label for level, r in results.items() if r.decision.possible}
             if granted:
-                rows.append({"principal": arn, "resource": resource.uid, "access": granted, "notes": sorted({n for r in results.values() for n in r.notes})})
+                rows.append({"principal": arn, "resource": resource.uid, "access": granted, "public": [level for level, r in results.items() if r.through_public], "notes": sorted({n for r in results.values() for n in r.notes})})
     return rows

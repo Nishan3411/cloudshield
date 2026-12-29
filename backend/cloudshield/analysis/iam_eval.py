@@ -162,6 +162,16 @@ class Principal:
     policies: list[Statement] = field(default_factory=list)
     boundary: list[Statement] | None = None
     scps: list[Statement] | None = None
+    _allows: dict[str, list[Statement]] = field(default_factory=dict, repr=False)
+
+    def may_allow(self, action: str, resource: str) -> bool:
+        """Cheap test that rules out most questions before the full evaluation: is there any Allow to consider?"""
+        candidates = self._allows.get(action)
+        if candidates is None:
+            lowered = action.lower()
+            candidates = self._allows[action] = [st for st in self.policies if st.effect == "Allow" and _action_match(st, lowered)]
+        username = self.name if self.kind == "user" else ""
+        return any(_resource_match(st, resource, username)[0] is not Match.NONE for st in candidates)
 
     @property
     def name(self) -> str:
@@ -200,6 +210,8 @@ class Result:
     decision: Decision
     reasons: list[dict[str, Any]] = field(default_factory=list)
     notes: list[str] = field(default_factory=list)
+    # The only grant is a resource policy open to everyone, so it says nothing about this principal.
+    through_public: bool = False
 
 
 def _allow_level(statements: list[Statement], action: str, resource: str, username: str, context: Context, reasons: list, principal: Principal | None = None) -> dict[str, Decision]:
@@ -269,6 +281,7 @@ def evaluate_access(
     """
     action = action.lower()
     context = {
+        "aws:SecureTransport": "true",  # anyone can use TLS, so a TLS-only rule restricts nobody
         "aws:PrincipalArn": principal.arn,
         "aws:PrincipalAccount": principal.account_id,
         **({"aws:username": principal.name} if principal.kind == "user" else {}),
@@ -313,7 +326,9 @@ def evaluate_access(
         by_identity = min(limited, delegated) if resource_policy_required else limited
         decision = max(granted, by_identity)
     decision = min(decision, scp)
+    named_directly = named.get("direct", Decision.IMPLICIT_DENY).possible
+    through_public = decision.possible and not limited.possible and not named_directly
 
     if decision is Decision.ALLOWED and any("depends on a condition" in n for n in notes):
         decision = Decision.CONDITIONAL
-    return Result(decision, reasons if decision.possible else [], notes)
+    return Result(decision, reasons if decision.possible else [], notes, through_public)

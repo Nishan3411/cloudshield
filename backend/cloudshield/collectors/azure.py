@@ -12,7 +12,7 @@ from azure.mgmt.network import NetworkManagementClient
 from azure.mgmt.sql import SqlManagementClient
 from azure.mgmt.storage import StorageManagementClient
 
-from ..model import Resource, Snapshot, is_unknown
+from ..model import Resource, Snapshot
 from .base import CollectorError, Reader
 from .readonly import azure_guard_policy
 
@@ -53,8 +53,7 @@ class AzureCollector:
         self.out.append(Resource(uid or item.id, "azure", f"azure.{kind}", name or item.name, self.subscription, getattr(item, "location", None) or "global", config, dict(getattr(item, "tags", None) or {})))
 
     def _list(self, what: str, fn: Any) -> list[Any]:
-        got = self.reader.read(what, lambda: list(fn()))
-        return [] if is_unknown(got) else got
+        return self.reader.listing(what, lambda: list(fn()))
 
     def collect(self) -> Snapshot:
         try:
@@ -63,6 +62,7 @@ class AzureCollector:
             if exc.status_code in (401, 404):
                 raise CollectorError(f"Azure rejected the request for subscription {self.subscription}: {_error(exc)[0]}") from exc
             self.reader.errors.append({"call": "storageAccounts/list", "code": _error(exc)[0], "message": exc.message or ""})
+            self.reader.complete = False
             accounts = []
         except AzureError as exc:
             raise CollectorError(f"Azure could not be reached: {type(exc).__name__}") from exc
@@ -80,7 +80,7 @@ class AzureCollector:
                 "network_default_action": _text(acls.default_action) if acls else "Allow", "public_network_access": _text(p.public_network_access) or "Enabled",
             })
         self._roles()
-        return Snapshot(self.subscription, "azure", self.out, self.reader.errors)
+        return Snapshot(self.subscription, "azure", self.out, self.reader.errors, self.reader.complete)
 
     def _storage(self, a: Any) -> None:
         group = _group(a.id)

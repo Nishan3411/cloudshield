@@ -54,3 +54,5 @@ class Snapshot:
     provider: str
     resources: list[Resource]
     errors: list[dict[str, str]] = field(default_factory=list)
+    # False when a listing call failed: resources that are missing may still exist, so none is treated as deleted.
+    complete: bool = True

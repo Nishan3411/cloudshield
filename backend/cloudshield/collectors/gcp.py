@@ -60,8 +60,7 @@ class GcpCollector:
         return out
 
     def _list(self, what: str, fn: Any) -> list[Any]:
-        got = self.reader.read(what, fn)
-        return [] if is_unknown(got) else got
+        return self.reader.listing(what, fn)
 
     def collect(self) -> Snapshot:
         projects = self._api("cloudresourcemanager", "v3").projects()
@@ -79,7 +78,7 @@ class GcpCollector:
         self._compute()
         self._sql()
         self._kms()
-        return Snapshot(self.project, "gcp", self.out, self.reader.errors)
+        return Snapshot(self.project, "gcp", self.out, self.reader.errors, self.reader.complete)
 
     def _service_accounts(self, bindings: list[dict[str, Any]] | None) -> None:
         api = self._api("iam", "v1").projects().serviceAccounts()

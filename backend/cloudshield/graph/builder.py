@@ -10,8 +10,8 @@ from collections.abc import Iterable
 from datetime import datetime
 from typing import Any
 
-from ..analysis.access import IamModel, access_to
-from ..analysis.derive import CLOUD_PLATFORM_SCOPE, GCP_ADMIN_ROLES, GCP_PUBLIC, facts_for
+from ..analysis.access import IamModel
+from ..analysis.derive import CLOUD_PLATFORM_SCOPE, GCP_ADMIN_ROLES, facts_for
 from ..analysis.escalation import ADMIN, Step
 from ..analysis.network import ADMIN_PORTS, DATABASE_PORTS, MAX_PORT, open_ranges
 from ..analysis.sensitivity import classify, is_data_store
@@ -64,12 +64,16 @@ GCP_DATA_ROLES = {
 
 
 class GraphBuilder:
-    def __init__(self, resources: list[Resource], iam: IamModel, escalation: list[Step], now: datetime):
+    def __init__(self, resources: list[Resource], iam: IamModel, escalation: list[Step], access: list[dict[str, Any]], now: datetime):
         self.resources = resources
         self.iam = iam
         self.escalation = escalation
+        self.access = access
         self.now = now
         self.by_uid = {r.uid: r for r in resources}
+        self.by_type: dict[str, list[Resource]] = {}
+        for r in resources:
+            self.by_type.setdefault(r.type, []).append(r)
         self.facts = {r.uid: facts_for(r, now) for r in resources if r.type in LAYERS}
         self.nodes: dict[str, Node] = {INTERNET: Node(INTERNET, "internet", "Internet", "internet")}
         self.edges: dict[tuple[str, str, str], Edge] = {}
@@ -96,7 +100,7 @@ class GraphBuilder:
             self.edges[src, dst, kind] = Edge(src, dst, kind, value, attrs)
 
     def _of(self, *types: str) -> Iterable[Resource]:
-        return (r for r in self.resources if r.type in types)
+        return (r for t in types for r in self.by_type.get(t, []))
 
     def _public_data(self, r: Resource) -> None:
         exposure = self.facts[r.uid].get("exposure") or {}
@@ -169,11 +173,11 @@ class GraphBuilder:
             key = r.config.get("kms_key_id") or (r.config.get("encryption") or {}).get("kms_key_id")
             if key in self.by_uid:
                 self._edge(key, r.uid, "encrypts")
+        instances = {i.config.get("instance_id"): i.uid for i in self._of("aws.ec2.instance")}
         for r in self._of("aws.ec2.volume"):
             for instance in r.config.get("attached_to") or []:
-                match = next((i for i in self._of("aws.ec2.instance") if i.config.get("instance_id") == instance), None)
-                if match:
-                    self._edge(match.uid, r.uid, "mounts")
+                if instance in instances:
+                    self._edge(instances[instance], r.uid, "mounts")
 
         for uid, user in self.iam.users.items():
             if user.config.get("console_access") and user.config.get("mfa_enabled") is False:
@@ -196,12 +200,10 @@ class GraphBuilder:
         if ADMIN_NODE in self.nodes:
             for r in stores:
                 self._edge(ADMIN_NODE, r.uid, "can read", "read_data")
-        for arn, principal in self.iam.principals.items():
-            for r in stores:
-                read = access_to(principal, r)["read"]
-                if read.decision.possible:
-                    certain = read.decision.label == "allowed"
-                    self._edge(arn, r.uid, "can read", "read_data" if certain else "read_data_conditional")
+        for row in self.access:
+            if "read" in row["access"] and "read" not in row["public"]:
+                certain = row["access"]["read"] == "allowed"
+                self._edge(row["principal"], row["resource"], "can read", "read_data" if certain else "read_data_conditional")
 
     # --- Azure -------------------------------------------------------------------------------------------
 
@@ -268,5 +270,3 @@ def _targets(firewall: Resource, instance: Resource) -> bool:
         return True
     return bool(set(tags) & set(instance.config.get("network_tags") or [])) or instance.config.get("service_account") in accounts
 
-
-__all__ = ["GCP_PUBLIC", "GraphBuilder", "INTERNET", "LIKELIHOOD"]
