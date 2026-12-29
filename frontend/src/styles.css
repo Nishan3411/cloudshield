@@ -199,3 +199,4 @@ th.num, td.num { text-align: right; }
   .sheet-body { padding: 1.2rem 1.1rem 2.5rem; } .rows li { flex-wrap: wrap; gap: 0.1rem 1rem; } .rows li > :last-child { max-width: 100%; } .filters .field, .filters .field:first-child { flex: 1 1 45%; max-width: none; }
 }
 @media (prefers-reduced-motion: reduce) { *, ::before, ::after { animation: none !important; transition: none !important; } }
+.statement { border-top: 1px solid var(--hair); padding: 0.8rem 0; } .statement p { margin-bottom: 0.4rem; } .statement dl { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 0.2rem 1rem; margin: 0; } .statement dt { color: var(--soft); } .statement dd { margin: 0; overflow-wrap: anywhere; }

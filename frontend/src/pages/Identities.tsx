@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from 'react'
+import { Fragment, useState, type FormEvent } from 'react'
 import { api } from '../api'
 import { plural, setParams, tail, useApi, useRoute } from '../lib'
 import type { Iam } from '../types'
@@ -63,7 +63,19 @@ function Paths({ d }: { d: Iam }) {
   )
 }
 
-interface Answer { decision: string; reasons: string[]; notes: string[]; resource_in_inventory: boolean }
+interface Reason { policy: string; sid: string; effect: string; [part: string]: unknown }
+interface Answer { decision: string; reasons: Reason[]; notes: string[]; resource_in_inventory: boolean }
+
+/** One policy statement that took part in the decision, with only the parts it has. */
+function StatementCard({ reason }: { reason: Reason }) {
+  const parts = ['Action', 'NotAction', 'Resource', 'NotResource', 'Condition'].filter((k) => reason[k])
+  return (
+    <div className="statement">
+      <p><b>{reason.effect}</b> in {reason.policy}, {reason.sid}</p>
+      <dl>{parts.map((k) => <Fragment key={k}><dt>{k}</dt><dd><code>{Array.isArray(reason[k]) ? (reason[k] as string[]).join(', ') : JSON.stringify(reason[k])}</code></dd></Fragment>)}</dl>
+    </div>
+  )
+}
 
 function Question({ d }: { d: Iam }) {
   const [answer, setAnswer] = useState<Answer>()
@@ -99,7 +111,7 @@ function Question({ d }: { d: Iam }) {
         {answer && <div role="status">
           <p className={`verdict ${answer.decision.includes('deny') ? 'deny' : answer.decision}`}>{answer.decision.replace('_', ' ')}</p>
           <p>{MEANING[answer.decision]}</p>
-          <ul>{answer.reasons.map((r, i) => <li key={i}>{r}</li>)}</ul>
+          {answer.reasons.map((r, i) => <StatementCard key={i} reason={r} />)}
           {answer.notes.length > 0 && <><h3>Notes</h3><ul>{answer.notes.map((r, i) => <li key={i}>{r}</li>)}</ul></>}
           {!answer.resource_in_inventory && <p className="note">This resource is not in the inventory, so a policy attached to it could not be considered.</p>}
         </div>}
