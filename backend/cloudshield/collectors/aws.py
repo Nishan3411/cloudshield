@@ -58,7 +58,14 @@ class AwsCollector:
         self.out: list[Resource] = []
 
     def _client(self, service: str, region: str | None = None) -> Any:
-        return self.session.client(service, region_name=region or self.regions[0], config=self.config, endpoint_url=self.endpoint_url)
+        client = self.session.client(service, region_name=region or self.regions[0], config=self.config, endpoint_url=self.endpoint_url)
+        if service == "s3control" and self.endpoint_url:
+            # The SDK puts the account number in front of the host name, which a local test endpoint does not have.
+            def plain_host(request: Any, **_: Any) -> None:
+                request.url = request.url.replace(f"//{self.account}.", "//", 1)
+
+            client.meta.events.register("before-sign.s3-control", plain_host)
+        return client
 
     def _pages(self, client: Any, operation: str, key: str, **kwargs: Any) -> list[dict[str, Any]]:
         return [item for page in client.get_paginator(operation).paginate(**kwargs) for item in page.get(key, [])]
@@ -223,11 +230,13 @@ class AwsCollector:
                 if i["State"]["Name"] == "terminated":
                     continue
                 tags, options = _tags(i.get("Tags")), i.get("MetadataOptions") or {}
+                # Instance level groups are those of the first network interface only. Further interfaces bring their own.
+                groups = {g["GroupId"] for holder in (i, *i.get("NetworkInterfaces", [])) for g in holder.get("SecurityGroups", holder.get("Groups", []))}
                 profile = (i.get("IamInstanceProfile") or {}).get("Arn")
                 self._add(self._arn("ec2", region, f"instance/{i['InstanceId']}"), "ec2.instance", tags.get("Name", i["InstanceId"]), {
                     "instance_id": i["InstanceId"], "state": i["State"]["Name"], "instance_type": i.get("InstanceType"),
                     "public_ip": i.get("PublicIpAddress"), "subnet_id": i.get("SubnetId"), "vpc_id": i.get("VpcId"),
-                    "security_groups": sorted(g["GroupId"] for g in i.get("SecurityGroups", [])),
+                    "security_groups": sorted(groups),
                     "instance_profile": profile, "role": roles.get(profile),
                     "imds": {"enabled": options.get("HttpEndpoint", "enabled") == "enabled", "tokens_required": options.get("HttpTokens", "optional") == "required"},
                 }, region, tags)

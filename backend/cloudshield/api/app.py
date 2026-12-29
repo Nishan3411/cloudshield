@@ -11,7 +11,7 @@ from typing import Annotated, Any, Literal
 
 from fastapi import Depends, FastAPI, HTTPException, Query, Request, Response
 from fastapi.responses import FileResponse, JSONResponse
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints, field_validator
 
 from .. import __version__
 from ..analysis.access import build_iam_model
@@ -39,18 +39,20 @@ class Input(BaseModel):
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
 
 
-Password = Annotated[str, Field(min_length=MIN_PASSWORD, max_length=200)]
+# Spaces around a password are part of it, unlike around a name.
+Password = Annotated[str, StringConstraints(min_length=MIN_PASSWORD, max_length=200, strip_whitespace=False)]
+GivenPassword = Annotated[str, StringConstraints(max_length=200, strip_whitespace=False)]
 Username = Annotated[str, Field(pattern=r"^[A-Za-z0-9][A-Za-z0-9._@-]{1,63}$")]
 Role = Literal["viewer", "analyst", "admin"]
 
 
 class Login(Input):
     username: Annotated[str, Field(max_length=64)]
-    password: Annotated[str, Field(max_length=200)]
+    password: GivenPassword
 
 
 class PasswordChange(Input):
-    current: Annotated[str, Field(max_length=200)]
+    current: GivenPassword
     new: Password
 
 
