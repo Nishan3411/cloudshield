@@ -169,7 +169,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         yield
         core.stop()
 
-    app = FastAPI(title="CloudShield", version=__version__, lifespan=lifespan, docs_url="/api/docs", openapi_url="/api/openapi.json", redoc_url=None)
+    app = FastAPI(title="CloudShield", version=__version__, lifespan=lifespan, docs_url=None, openapi_url="/api/openapi.json", redoc_url=None)
     app.state.core = core
     db, queries = core.db, core.queries
 
