@@ -2,6 +2,7 @@
 
 import csv
 import io
+import re
 
 import pytest
 from fastapi.testclient import TestClient
@@ -326,3 +327,10 @@ def test_broken_terraform_gives_a_readable_error(admin, scanner_binary):
     r = admin.post("/api/v1/iac/scan", json={"files": {"main.tf": "resource {"}})
     assert r.status_code == 422 and "main.tf" in r.json()["detail"]
     assert "/private" not in r.json()["detail"] and "/tmp" not in r.json()["detail"]
+
+
+def test_env_example_lists_every_setting():
+    read = set(re.findall(r'"((?:CLOUDSHIELD|SENTINELX)_[A-Z_]+)"', (ROOT / "backend/cloudshield/settings.py").read_text()))
+    listed = set(re.findall(r"^([A-Z_]+)=", (ROOT / ".env.example").read_text(), re.M))
+    assert len(read) > 10
+    assert listed - {"FORWARDED_ALLOW_IPS"} == read

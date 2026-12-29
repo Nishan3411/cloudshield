@@ -1,0 +1,19 @@
+# Least-privilege custom role for the Google Cloud collector.
+#   gcloud iam roles create cloudshieldReader --project PROJECT_ID --file docs/permissions/gcp-role.yaml
+title: CloudShield reader
+description: Read-only configuration access for CloudShield
+stage: GA
+includedPermissions:
+  - cloudkms.cryptoKeys.list
+  - cloudkms.keyRings.list
+  - cloudkms.locations.list
+  - cloudsql.instances.list
+  - compute.firewalls.list
+  - compute.instances.list
+  - compute.networks.list
+  - iam.serviceAccountKeys.list
+  - iam.serviceAccounts.list
+  - resourcemanager.projects.getIamPolicy
+  # Bucket ACLs (projection=full) and bucket policies both need getIamPolicy.
+  - storage.buckets.getIamPolicy
+  - storage.buckets.list

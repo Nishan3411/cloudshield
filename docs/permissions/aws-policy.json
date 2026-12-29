@@ -15,7 +15,7 @@
         "ec2:DescribeVolumes",
         "ec2:DescribeVpcs",
         "ec2:GetEbsEncryptionByDefault",
-          "iam:GetAccountAuthorizationDetails",
+        "iam:GetAccountAuthorizationDetails",
         "iam:GetAccountPasswordPolicy",
         "iam:GetAccountSummary",
         "iam:GetLoginProfile",

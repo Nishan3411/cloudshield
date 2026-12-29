@@ -1,0 +1,33 @@
+# Not yet built or tested: the machine this was written on has no Docker.
+services:
+  cloudshield:
+    build: .
+    image: cloudshield:0.1.0
+    restart: unless-stopped
+    # Published on loopback only. Put a TLS proxy in front before opening it further.
+    ports:
+      - "127.0.0.1:${CLOUDSHIELD_PORT:-7500}:7500"
+    environment:
+      CLOUDSHIELD_ADMIN_USERNAME: ${CLOUDSHIELD_ADMIN_USERNAME:-admin}
+      CLOUDSHIELD_ADMIN_PASSWORD: ${CLOUDSHIELD_ADMIN_PASSWORD:-}
+      CLOUDSHIELD_DEMO: ${CLOUDSHIELD_DEMO:-true}
+      CLOUDSHIELD_ENABLE_LIVE: ${CLOUDSHIELD_ENABLE_LIVE:-false}
+      CLOUDSHIELD_SCAN_INTERVAL_MINUTES: ${CLOUDSHIELD_SCAN_INTERVAL_MINUTES:-0}
+      CLOUDSHIELD_SESSION_HOURS: ${CLOUDSHIELD_SESSION_HOURS:-12}
+      CLOUDSHIELD_SECURE_COOKIE: ${CLOUDSHIELD_SECURE_COOKIE:-false}
+      FORWARDED_ALLOW_IPS: ${FORWARDED_ALLOW_IPS:-127.0.0.1}
+      SENTINELX_URL: ${SENTINELX_URL:-}
+      SENTINELX_TOKEN: ${SENTINELX_TOKEN:-}
+    volumes:
+      - cloudshield-data:/data
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    # Longer than the 25 seconds the server gives running requests on SIGTERM.
+    stop_grace_period: 35s
+
+volumes:
+  cloudshield-data:
