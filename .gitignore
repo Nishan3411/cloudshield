@@ -7,7 +7,8 @@ __pycache__/
 node_modules/
 dist/
 bin/
-data/
+/data/
+/backend/data/
 *.db
 *.db-wal
 *.db-shm
@@ -15,3 +16,7 @@ data/
 *.log
 .DS_Store
 *.tsbuildinfo
+.preview/
+out/
+.next/
+next-env.d.ts

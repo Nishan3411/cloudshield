@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { api } from './api'
 
+export { controls, PROVIDERS, show, typeName } from './names'
+
 // --- routing: the History API is all this app needs --------------------------------------------------------
 
 const listeners = new Set<() => void>()
@@ -16,7 +18,7 @@ export function navigate(to: string, replace = false) {
 export function useRoute() {
   const href = useSyncExternalStore((fn) => { listeners.add(fn); return () => listeners.delete(fn) }, () => location.pathname + location.search)
   const url = new URL(href, location.origin)
-  return { path: url.pathname, params: url.searchParams }
+  return { path: url.pathname, params: url.searchParams, href }
 }
 
 /** Changes query parameters in place, so filters survive reload and sharing. */
@@ -25,6 +27,49 @@ export function setParams(changes: Record<string, string | undefined>) {
   for (const [key, value] of Object.entries(changes)) value ? url.searchParams.set(key, value) : url.searchParams.delete(key)
   navigate(url.pathname + url.search, true)
 }
+
+/** The cloud filter and the opened item stay when you move to another page. */
+const CARRIED = ['cloud', 'sel']
+export function carry(to: string): string {
+  const url = new URL(to, location.origin), now = new URLSearchParams(location.search)
+  for (const key of CARRIED) { const value = now.get(key); if (value && !url.searchParams.has(key)) url.searchParams.set(key, value) }
+  return url.pathname + url.search
+}
+export const useCloud = () => useRoute().params.get('cloud') ?? ''
+
+// --- what is open in the inspector -------------------------------------------------------------------------
+
+export type Sel = { t: 'r'; account: string; uid: string } | { t: 'f' | 'c'; id: string }
+export const selText = (s: Sel) => (s.t === 'r' ? `r:${s.account}:${s.uid}` : `${s.t}:${s.id}`)
+export function parseSel(text: string | null): Sel | null {
+  if (!text) return null
+  const [t, ...rest] = text.split(':')
+  if (t === 'r' && rest.length > 1) return { t, account: rest[0]!, uid: rest.slice(1).join(':') }
+  if ((t === 'f' || t === 'c') && rest.length) return { t, id: rest.join(':') }
+  return null
+}
+export const useSel = () => parseSel(useRoute().params.get('sel'))
+export const openSel = (s: Sel | null) => setParams({ sel: s ? selText(s) : undefined })
+export const resource = (account: number | string, uid: string): Sel => ({ t: 'r', account: String(account), uid })
+export const finding = (id: string): Sel => ({ t: 'f', id })
+export const check = (id: string): Sel => ({ t: 'c', id })
+
+/** A preference that this browser remembers. */
+export function useStored<T>(key: string, initial: T): [T, (value: T) => void] {
+  const [value, setValue] = useState<T>(() => { try { const raw = localStorage.getItem(`cs-${key}`); return raw === null ? initial : (JSON.parse(raw) as T) } catch { return initial } })
+  return [value, useCallback((next: T) => { setValue(next); try { localStorage.setItem(`cs-${key}`, JSON.stringify(next)) } catch { /* private mode: it lasts until the page closes */ } }, [key])]
+}
+
+// --- files -------------------------------------------------------------------------------------------------
+
+export function save(name: string, body: string, type = 'text/plain') {
+  const url = URL.createObjectURL(new Blob([body], { type })), a = document.createElement('a')
+  a.href = url; a.download = name; a.click()
+  setTimeout(() => URL.revokeObjectURL(url), 1000)
+}
+/** A leading apostrophe keeps spreadsheets from running a cell as a formula. */
+const cell = (v: unknown) => { const s = String(v ?? ''); return `"${(/^[=+\-@\t\r]/.test(s) ? `'${s}` : s).replaceAll('"', '""')}"` }
+export const toCsv = (head: string[], rows: unknown[][]) => [head, ...rows].map((r) => r.map(cell).join(',')).join('\r\n')
 
 // --- loading data ------------------------------------------------------------------------------------------
 
@@ -92,26 +137,6 @@ export function ago(iso: string): string {
 
 export const plural = (n: number, one: string, many = one + 's') => `${n} ${n === 1 ? one : many}`
 
-const TYPES: Record<string, string> = {
-  'aws.account': 'AWS account', 'aws.s3.bucket': 'S3 bucket', 'aws.rds.instance': 'RDS database', 'aws.ec2.instance': 'EC2 instance', 'aws.ec2.volume': 'EBS volume', 'aws.ec2.vpc': 'VPC', 'aws.ec2.subnet': 'Subnet',
-  'aws.ec2.security_group': 'Security group', 'aws.ec2.region_settings': 'EC2 region settings', 'aws.iam.user': 'IAM user', 'aws.iam.role': 'IAM role', 'aws.iam.group': 'IAM group', 'aws.iam.policy': 'IAM policy', 'aws.kms.key': 'KMS key',
-  'aws.lambda.function': 'Lambda function', 'aws.secretsmanager.secret': 'Secret', 'aws.cloudtrail.trail': 'CloudTrail trail', 'azure.storage.account': 'Storage account', 'azure.network.nsg': 'Network security group',
-  'azure.compute.vm': 'Virtual machine', 'azure.sql.server': 'SQL server', 'azure.keyvault.vault': 'Key vault', 'azure.identity.principal': 'Azure identity', 'azure.authorization.role_definition': 'Azure role',
-  'azure.authorization.role_assignment': 'Role assignment', 'gcp.storage.bucket': 'Cloud Storage bucket', 'gcp.compute.instance': 'Compute instance', 'gcp.compute.firewall': 'Firewall rule', 'gcp.compute.network': 'VPC network',
-  'gcp.sql.instance': 'Cloud SQL instance', 'gcp.kms.key': 'Cloud KMS key', 'gcp.iam.service_account': 'Service account', internet: 'Internet', admin: 'Full control',
-}
-export const typeName = (type: string) => TYPES[type] ?? type.split('.').slice(1).join(' ').replaceAll('_', ' ')
-export const PROVIDERS: Record<string, string> = { aws: 'AWS', azure: 'Azure', gcp: 'Google Cloud' }
-
 /** The readable end of an ARN or resource ID. */
 export const tail = (uid: string) => uid.split('/').at(-1)!.split(':').at(-1)!
 
-export function show(value: unknown): string {
-  if (value === undefined) return 'not set'
-  if (value === null) return 'none'
-  if (typeof value === 'object' && '$unknown' in value) return `not readable (${String(value.$unknown)})`
-  return typeof value === 'string' ? value : JSON.stringify(value)
-}
-
-const FRAMEWORKS: Record<string, string> = { cis_aws_3_0: 'CIS AWS 3.0', cis_azure_2_0: 'CIS Azure 2.0', cis_gcp_2_0: 'CIS GCP 2.0' }
-export const controls = (frameworks: Record<string, string[]> | null | undefined) => Object.entries(frameworks ?? {}).map(([f, c]) => `${FRAMEWORKS[f] ?? f} ${c.join(', ')}`).join('; ')

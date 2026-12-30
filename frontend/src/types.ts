@@ -67,3 +67,12 @@ export interface IacReport { summary: { files: number; resources: number; checks
 export interface ExceptionRow { id: number; policy: string; title: string; resource_pattern: string; reason: string; created_by: string; created_at: string; expires_at: string; status: 'active' | 'expired' | 'revoked' }
 export interface Account { id: number; provider: string; name: string; mode: string; options: Record<string, unknown>; created_at: string; resources: number }
 export interface User { id: number; username: string; role: Role; disabled: number; created_at: string }
+
+export interface PlanState { score: number | null; pass_rate: number; worst_path: number; open: Counts; attack_paths: number; findings: number }
+export interface Suggestion { finding: string; policy: string; title: string; name: string; severity: Severity; gain: number; paths: number }
+export interface Preview { before: PlanState; after: PlanState; resolved: string[]; opened: string[]; paths_broken: AttackPath[]; paths_left: AttackPath[]; next: Suggestion[] }
+export interface Fix { uid: string; policy: string; at: string; account: number; name: string; type: string; provider: string; title: string; finding: string; scanned: boolean }
+export interface PlanInfo { available: Finding[]; in_place: Fix[] }
+export type Rule = { all: Rule[] } | { any: Rule[] } | { not: Rule } | ({ path: string } & Record<string, unknown>)
+export interface PolicyDetail extends PolicyInfo { check: Rule; when: Rule | null; examples: { pass: unknown; fail: unknown }; resources: { account: number; uid: string; name: string; region: string; outcome: 'pass' | 'fail' | 'unknown' | 'not_applicable' | 'suppressed'; finding: string | null }[] }
+export interface Technique { id: string; title: string; actions: string[] }

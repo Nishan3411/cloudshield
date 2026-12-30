@@ -1,20 +1,21 @@
-import { useState, type FormEvent } from 'react'
+import type { FormEvent } from 'react'
+import { useAction } from '../action'
 import { api } from '../api'
-import { longDate, plural, PROVIDERS, refreshAll, setParams, useApi, useRoute } from '../lib'
-import type { Account, Me, Role, User } from '../types'
-import { Empty, ErrorNote, Field, Load, PageHead, Panel, Select, Status, Tabs } from '../ui'
+import { useApp, type Theme } from '../context'
+import { longDate, setParams, useApi, useRoute } from '../lib'
+import type { Me, Role, User } from '../types'
+import { Block, DataTable, Empty, Field, Head, Load, Status, Switch, Tabs, type Density } from '../ui'
 
-type Tab = 'accounts' | 'password' | 'users' | 'audit'
+type Tab = 'you' | 'password' | 'users' | 'audit'
 
-export function Settings({ me }: { me: Me }) {
-  const { params } = useRoute()
-  const tabs: [Tab, string][] = [['accounts', 'Cloud accounts'], ['password', 'Password'], ...(me.role === 'admin' ? ([['users', 'Users'], ['audit', 'Audit log']] as [Tab, string][]) : [])]
-  const tab = tabs.find(([id]) => id === params.get('tab'))?.[0] ?? 'accounts'
+export function Settings() {
+  const { params } = useRoute(), { me } = useApp()
+  const tabs: [Tab, string][] = [['you', 'Preferences'], ['password', 'Password'], ...(me.role === 'admin' ? ([['users', 'Users'], ['audit', 'Audit log']] as [Tab, string][]) : [])], tab = tabs.find(([id]) => id === params.get('tab'))?.[0] ?? 'you'
   return (
     <>
-      <PageHead title="Settings" lead={`CloudShield ${me.version}, ${me.policies} checks. You are signed in as ${me.username} (${me.role}).`} />
-      <Tabs label="Settings" tabs={tabs} value={tab} onChange={(t) => setParams({ tab: t === 'accounts' ? undefined : t })} />
-      {tab === 'accounts' && <Accounts me={me} />}
+      <Head title="Settings" lead={`CloudShield ${me.version}, ${me.policies} checks. You are signed in as ${me.username} (${me.role}).`} />
+      <Tabs label="Settings" tabs={tabs} value={tab} onChange={(t) => setParams({ tab: t === 'you' ? undefined : t, page: undefined, sort: undefined })} />
+      {tab === 'you' && <Preferences />}
       {tab === 'password' && <Password />}
       {tab === 'users' && me.role === 'admin' && <Users me={me} />}
       {tab === 'audit' && me.role === 'admin' && <Audit />}
@@ -22,79 +23,26 @@ export function Settings({ me }: { me: Me }) {
   )
 }
 
-/** Runs a request and keeps its error message for the form. */
-function useAction() {
-  const [error, setError] = useState<string>()
-  const [done, setDone] = useState<string>()
-  const run = async (work: () => Promise<unknown>, message?: string) => {
-    setError(undefined)
-    setDone(undefined)
-    try { await work(); setDone(message); refreshAll(); return true } catch (e) { setError((e as Error).message); return false }
-  }
-  return { run, feedback: <>{error && <ErrorNote>{error}</ErrorNote>}{done && <p className="callout" role="status">{done}</p>}</> }
-}
-
-function Accounts({ me }: { me: Me }) {
-  const accounts = useApi<Account[]>('/accounts')
-  const forwarding = useApi<{ enabled: boolean; waiting: number; last_error: string | null }>('/forwarding')
-  const { run, feedback } = useAction()
-  const hasDemo = accounts.data?.some((a) => a.mode === 'demo')
+const KEYS: [string, string][] = [['Ctrl or Cmd + K', 'Search and commands'], ['/', 'The same, while you are not typing'], ['Up, Down, J, K', 'Move through a table'], ['Enter', 'Open the row'], ['Arrow keys', 'Move from resource to resource on the model'], ['Esc', 'Close the details']]
+function Preferences() {
+  const { theme, setTheme, density, setDensity } = useApp()
   return (
-    <>
-      <Panel title="Connected accounts">
-        {feedback}
-        <Load from={accounts} rows={3}>{(all) => all.length === 0 ? <Empty title="No account is connected" /> : (
-          <div className="scroll"><table><thead><tr><th>Name</th><th>Cloud</th><th>Source</th><th className="num">Resources</th><th><span className="sr-only">Actions</span></th></tr></thead><tbody>
-            {all.map((a) => <tr key={a.id}><td><b>{a.name}</b><br /><small>{Object.entries(a.options).map(([k, v]) => `${k}: ${Array.isArray(v) ? v.join(', ') : String(v)}`).join('; ')}</small></td><td>{PROVIDERS[a.provider]}</td><td><Status status={a.mode} /></td><td className="num">{a.resources}</td>
-              <td>{me.role === 'admin' && <button className="quiet" onClick={() => confirm(`Remove ${a.name} with its inventory and findings?`) && run(() => api(`/accounts/${a.id}`, { method: 'DELETE' }), 'Account removed.')}>Remove</button>}</td></tr>)}
-          </tbody></table></div>
-        )}</Load>
-        {hasDemo && me.role !== 'viewer' && <p className="act"><button onClick={() => run(() => api('/demo/reset', { method: 'POST' }), 'The simulated fixes are undone. Run a scan to see the original findings again.')}>Undo all simulated fixes</button></p>}
-      </Panel>
-      {me.role === 'admin' && (me.live ? <AddAccount /> : (
-        <Panel title="Connect a real account"><p>Live collection is off, so CloudShield does not look for cloud credentials on this machine. Start it with <code>CLOUDSHIELD_ENABLE_LIVE=true</code> to add AWS, Azure or Google Cloud accounts. Every call is read-only; the permissions each cloud needs are in <code>docs/permissions</code>.</p></Panel>
-      ))}
-      <Panel title="Forwarding to SentinelX"><Load from={forwarding} rows={1}>{(f) => <p>{f.enabled ? `On. ${plural(f.waiting, 'event')} waiting${f.last_error ? `, last problem: ${f.last_error}` : ''}.` : <>Off. Set <code>SENTINELX_URL</code> and <code>SENTINELX_TOKEN</code> to send finding events there after each scan.</>}</p>}</Load></Panel>
-    </>
-  )
-}
-
-function AddAccount() {
-  const [provider, setProvider] = useState('aws')
-  const { run, feedback } = useAction()
-  const submit = (e: FormEvent<HTMLFormElement>) => {
-    e.preventDefault()
-    const element = e.currentTarget
-    const form = new FormData(element)
-    const text = (key: string) => String(form.get(key) ?? '').trim()
-    const options = provider === 'aws' ? { regions: text('regions').split(/[\s,]+/).filter(Boolean), role_arn: text('role_arn'), external_id: text('external_id'), profile: text('profile') } : provider === 'azure' ? { subscription_id: text('subscription_id') } : { project_id: text('project_id') }
-    void run(() => api('/accounts', { body: { provider, name: text('name'), options } }), 'Account added. Run a scan to read it.').then((ok) => ok && element.reset())
-  }
-  return (
-    <Panel title="Connect a real account" note="CloudShield stores references such as a role ARN, never keys. The credentials come from the standard lookup of each cloud's SDK on this server.">
-      <form className="inline-form" onSubmit={submit}>
-        <Select label="Cloud" value={provider} onChange={setProvider} options={Object.entries(PROVIDERS)} />
-        <Field label="Name">{(p) => <input {...p} name="name" required maxLength={80} />}</Field>
-        {provider === 'aws' && <>
-          <Field label="Regions" hint="Separated by commas">{(p) => <input {...p} name="regions" defaultValue="eu-west-1" required />}</Field>
-          <Field label="Role to assume" hint="Optional ARN of a role with the policy in docs/permissions/aws-policy.json">{(p) => <input {...p} name="role_arn" spellCheck={false} />}</Field>
-          <Field label="External ID" hint="Optional">{(p) => <input {...p} name="external_id" />}</Field>
-          <Field label="Profile" hint="Optional name of a profile in the server's AWS configuration">{(p) => <input {...p} name="profile" />}</Field>
-        </>}
-        {provider === 'azure' && <Field label="Subscription ID">{(p) => <input {...p} name="subscription_id" required spellCheck={false} />}</Field>}
-        {provider === 'gcp' && <Field label="Project ID">{(p) => <input {...p} name="project_id" required spellCheck={false} />}</Field>}
-        {feedback}
-        <div className="act"><button className="primary">Connect</button></div>
-      </form>
-    </Panel>
+    <div className="halves">
+      <Block title="How it looks" note="Kept in this browser.">
+        <div className="pref"><span>Theme</span><Switch<Theme> label="Theme" value={theme} onChange={setTheme} options={[['light', 'Paper'], ['dark', 'Blueprint']]} /></div>
+        <div className="pref"><span>Tables</span><Switch<Density> label="Tables" value={density} onChange={setDensity} options={[['comfortable', 'Comfortable'], ['compact', 'Compact']]} /></div>
+        <div className="pref"><span>First task on the overview</span><button onClick={() => { localStorage.removeItem('cs-first-task-done'); location.assign('/') }}>Show it again</button></div>
+      </Block>
+      <Block title="Keys"><dl className="facts-list">{KEYS.map(([k, what]) => <div key={k}><dt><kbd>{k}</kbd></dt><dd>{what}</dd></div>)}</dl></Block>
+    </div>
   )
 }
 
 function Password() {
   const { run, feedback } = useAction()
   return (
-    <Panel title="Change your password" note="Other sessions of yours are signed out.">
-      <form className="inline-form" onSubmit={(e) => {
+    <Block title="Change your password" note="Other sessions of yours are signed out.">
+      <form className="inline-form" onSubmit={(e: FormEvent<HTMLFormElement>) => {
         e.preventDefault()
         const element = e.currentTarget
         const form = new FormData(element)
@@ -105,7 +53,7 @@ function Password() {
         {feedback}
         <div className="act"><button className="primary">Change password</button></div>
       </form>
-    </Panel>
+    </Block>
   )
 }
 
@@ -117,7 +65,7 @@ function Users({ me }: { me: Me }) {
   const change = (u: User, body: object, text: string) => run(() => api(`/users/${u.id}`, { method: 'PATCH', body }), text)
   return (
     <>
-      <Panel title="Users">
+      <Block title="Users">
         {feedback}
         <Load from={users} rows={3}>{(all) => (
           <div className="scroll"><table><thead><tr><th>Username</th><th>Role</th><th>Added</th><th>State</th><th><span className="sr-only">Actions</span></th></tr></thead><tbody>
@@ -127,8 +75,8 @@ function Users({ me }: { me: Me }) {
               <td>{u.username !== me.username && <button className="quiet" onClick={() => change(u, { disabled: !u.disabled }, `${u.username} is ${u.disabled ? 'enabled' : 'disabled'}.`)}>{u.disabled ? 'Enable' : 'Disable'}</button>}</td></tr>)}
           </tbody></table></div>
         )}</Load>
-      </Panel>
-      <Panel title="Add a user"><AddUser /></Panel>
+      </Block>
+      <Block title="Add a user"><AddUser /></Block>
     </>
   )
 }
@@ -152,14 +100,11 @@ function AddUser() {
 }
 
 function Audit() {
-  const log = useApi<{ at: string; username: string; action: string; detail: string }[]>('/audit?limit=200')
+  const log = useApi<{ at: string; username: string; action: string; detail: string }[]>('/audit?limit=500')
   return (
-    <Panel title="Audit log" note="The last 200 entries.">
-      <Load from={log}>{(all) => all.length === 0 ? <Empty title="Nothing has happened yet" /> : (
-        <div className="scroll"><table><thead><tr><th>Time</th><th>User</th><th>Action</th><th>Detail</th></tr></thead><tbody>
-          {all.map((r, i) => <tr key={i}><td className="nowrap">{longDate(r.at)}</td><td>{r.username}</td><td>{r.action.replaceAll('_', ' ')}</td><td><small>{r.detail}</small></td></tr>)}
-        </tbody></table></div>
-      )}</Load>
-    </Panel>
+    <Load from={log}>{(all) => all.length === 0 ? <Empty title="Nothing has happened yet" /> : <DataTable rows={all} id={(r) => `${r.at}${r.action}${r.detail}`} file="cloudshield-audit" caption={`The last ${all.length} entries`} cols={[
+      { key: 'at', name: 'Time', sort: (r) => r.at, cell: (r) => <span className="nowrap">{longDate(r.at)}</span> }, { key: 'user', name: 'User', sort: (r) => r.username, cell: (r) => r.username },
+      { key: 'action', name: 'Action', sort: (r) => r.action, cell: (r) => r.action.replaceAll('_', ' ') }, { key: 'detail', name: 'Detail', hide: 'sm', text: (r) => r.detail, cell: (r) => <span className="uid">{r.detail}</span> },
+    ]} />}</Load>
   )
 }

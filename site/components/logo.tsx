@@ -1,0 +1,1 @@
+export const Logo = ({ size = 28 }: { size?: number }) => <svg className="logo" viewBox="0 0 32 32" width={size} height={size} aria-hidden="true"><path className="a" d="M16 2 29 9.500 16 17 3 9.500Z" /><path className="b" d="M3 11.700 15 18.600V30.500C7.700 27.200 3 22.300 3 16Z" /><path className="c" d="M29 11.700 17 18.600V30.500C24.300 27.200 29 22.300 29 16Z" /></svg>;

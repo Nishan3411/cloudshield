@@ -40,6 +40,33 @@ jobs:
           bin/cloudshield-iac scan demo/terraform/insecure || code=$?
           test "$code" -eq 1
 
+      - run: npx playwright install --with-deps chromium
+        working-directory: frontend
+      - name: Every page and the main tasks in a browser
+        run: make check-app
+
+  site:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env: { NEXT_TELEMETRY_DISABLED: "1" }
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "26"
+          cache: npm
+          cache-dependency-path: "*/package-lock.json"
+      # The site shares the model, the marks and the colours with the app.
+      - run: npm ci --no-audit --no-fund
+        working-directory: frontend
+      - run: npm ci --no-audit --no-fund
+        working-directory: site
+      - run: npx playwright install --with-deps chromium
+        working-directory: site
+      - run: make check-site
+
   container:
     runs-on: ubuntu-24.04
     timeout-minutes: 25

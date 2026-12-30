@@ -15,6 +15,7 @@ from pydantic import BaseModel, ConfigDict, Field, StringConstraints, field_vali
 
 from .. import __version__
 from ..analysis.access import build_iam_model
+from ..analysis.derive import facts_for
 from ..analysis.iam_eval import evaluate_access, parse_policy
 from ..collect import make_collect, validate_options
 from ..db import Database, loads, stamp, utcnow
@@ -23,6 +24,7 @@ from ..exceptions import MAX_DAYS
 from ..forward import Forwarder
 from ..graph.store import SqliteGraphStore
 from ..iac import IacError, scan_files
+from ..plan import MAX_FIXES, NoPreview, Planner
 from ..policy.loader import load_policies
 from ..queries import Queries
 from ..reports import report_data, to_csv, to_html, to_pdf
@@ -95,6 +97,10 @@ class AccessQuestion(Input):
         return value
 
 
+class Plan(Input):
+    findings: Annotated[list[Annotated[str, Field(max_length=40)]], Field(max_length=MAX_FIXES)]
+
+
 class IacUpload(Input):
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=False)
     files: dict[str, str]
@@ -112,6 +118,7 @@ class App:
         self.queries = Queries(self.db, self.policies)
         self.forwarder = Forwarder(self.db, self.policies, settings.sentinelx_url, settings.sentinelx_token)
         self.scanner = Scanner(self.db, self.graph, self.policies, settings.policy_dir / "aws_escalation.yaml", make_collect(self.db, settings), self.forwarder.scan_finished)
+        self.planner = Planner(self.db, self.queries, self.scanner)
         self.sessions = Sessions(self.db, settings.session_hours)
         self.throttle = LoginThrottle()
         self.new_password = bootstrap_admin(self.db, settings.admin_username, settings.admin_password)
@@ -382,6 +389,46 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         db.audit(user["username"], "demo_reset")
         return {"ok": True}
 
+    @app.delete("/api/v1/findings/{fid}/simulate-fix")
+    def undo_fix(fid: str, user: Analyst) -> dict[str, bool]:
+        row = db.one("SELECT uid, policy FROM findings WHERE id = ?", fid)
+        if row is None or not db.value("SELECT 1 FROM demo_fixes WHERE uid = ? AND policy = ?", row["uid"], row["policy"]):
+            raise HTTPException(404, "No simulated fix is in place for this finding")
+        db.run("DELETE FROM demo_fixes WHERE uid = ? AND policy = ?", row["uid"], row["policy"])
+        db.audit(user["username"], "demo_fix_undone", f"{row['policy']} on {row['uid']}")
+        return {"ok": True}
+
+    # --- remediation plan --------------------------------------------------------------------------------
+
+    @app.get("/api/v1/plan")
+    def plan_state(_: Viewer) -> dict[str, Any]:
+        """Which findings can be simulated, and which simulated fixes are in place."""
+        fixes = core.planner.fixes()
+        in_place = {f["finding"] for f in fixes}
+        demo = {r["id"] for r in db.all("SELECT id FROM accounts WHERE mode = 'demo'")}
+        items = [f for f in queries.findings(status="open", limit=100000)["items"] if f["account"] in demo and f["policy"] in FIXES and f["id"] not in in_place]
+        return {"available": items, "in_place": fixes}
+
+    @app.post("/api/v1/plan/preview")
+    def plan_preview(body: Plan, _: Viewer) -> dict[str, Any]:
+        """Runs the engine in memory on the demo inventory with these findings fixed. Stores nothing."""
+        try:
+            return core.planner.preview(body.findings)
+        except NoPreview as exc:
+            raise HTTPException(409, str(exc)) from exc
+
+    @app.post("/api/v1/plan/apply")
+    def plan_apply(body: Plan, user: Analyst) -> dict[str, int]:
+        """Changes the invented demo inventory. There is no counterpart for real accounts."""
+        try:
+            chosen = core.planner.resolve(body.findings)
+        except NoPreview as exc:
+            raise HTTPException(409, str(exc)) from exc
+        for uid, policy in chosen:
+            db.run("INSERT OR REPLACE INTO demo_fixes VALUES (?,?,?)", uid, policy, stamp())
+            db.audit(user["username"], "demo_fix_simulated", f"{policy} on {uid}")
+        return {"applied": len(chosen)}
+
     @app.get("/api/v1/storage")
     def storage(_: Viewer) -> list[dict[str, Any]]:
         return queries.storage()
@@ -416,12 +463,14 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         return {"decision": result.decision.label, "reasons": result.reasons, "notes": result.notes, "resource_in_inventory": owner is not None}
 
     @app.get("/api/v1/graph")
-    def graph(_: Viewer, root: str = "", depth: Annotated[int, Query(ge=1, le=6)] = 2, provider: str = "", limit: Annotated[int, Query(ge=10, le=1000)] = 300) -> dict[str, Any]:
+    def graph(_: Viewer, root: str = "", depth: Annotated[int, Query(ge=1, le=6)] = 2, provider: str = "", scan: int | None = None, limit: Annotated[int, Query(ge=10, le=1000)] = 300) -> dict[str, Any]:
         latest = queries.latest_scan()
         if latest is None:
             return {"nodes": [], "edges": [], "total": 0}
-        gid = str(latest["id"])
+        gid = str(scan or latest["id"])
         everything = core.graph.nodes(gid)
+        if not everything:
+            raise HTTPException(404, "The graph of that scan is not kept. Only the last ten scans have one.")
         if root:
             if core.graph.node(gid, root) is None:
                 raise HTTPException(404, "That resource is not in the graph")
@@ -436,7 +485,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             edges = [e for e in core.graph.edges(gid) if e.src in keep and e.dst in keep]
         worst: dict[str, str] = {}
         rank = {"critical": 0, "high": 1, "medium": 2, "low": 3}
-        for f in queries.findings(status="open", limit=100000)["items"]:
+        # An older graph has no severities: the findings table only knows the present.
+        for f in queries.findings(status="open", limit=100000)["items"] if gid == str(latest["id"]) else []:
             if rank[f["severity"]] < rank.get(worst.get(f["uid"], ""), 9):
                 worst[f["uid"]] = f["severity"]
         accounts_by_uid = {r["uid"]: r["account"] for r in db.all("SELECT uid, account FROM resources WHERE deleted_scan IS NULL")}
@@ -447,12 +497,31 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         }
 
     @app.get("/api/v1/attack-paths")
-    def attack_paths(_: Viewer) -> dict[str, Any]:
-        return {"paths": queries.artifact("attack_paths"), "choke_points": queries.artifact("choke_points")}
+    def attack_paths(_: Viewer, scan: int | None = None) -> dict[str, Any]:
+        return {"paths": queries.artifact("attack_paths", scan), "choke_points": queries.artifact("choke_points", scan)}
 
     @app.get("/api/v1/policies")
     def policies(_: Viewer) -> list[dict[str, Any]]:
         return queries.compliance()
+
+    @app.get("/api/v1/policies/{pid}")
+    def policy(pid: str, _: Viewer) -> dict[str, Any]:
+        """One check with its rule, its two examples and every resource it applies to."""
+        p = queries.policies.get(pid)
+        if p is None:
+            raise HTTPException(404, "No such policy")
+        open_ids = {f["uid"]: (f["id"], f["status"]) for f in queries.findings(policy=pid, limit=100000)["items"] if f["status"] != "resolved"}
+        now, resources = utcnow(), []
+        for account, r in queries.current_resources(p.resource):
+            outcome = p.evaluate(facts_for(r, now))[0]
+            finding, state = open_ids.get(r.uid, (None, None))
+            resources.append({"account": account, "uid": r.uid, "name": r.name, "region": r.region, "outcome": "suppressed" if outcome == "fail" and state == "suppressed" else outcome, "finding": finding})
+        return p.public_dict() | {"check": p.check, "when": p.when, "examples": {k: p.tests[k] for k in ("pass", "fail")}, "resources": resources}
+
+    @app.get("/api/v1/techniques")
+    def techniques(_: Viewer) -> list[dict[str, Any]]:
+        """The privilege escalation techniques the engine knows."""
+        return [{"id": t["id"], "title": t["title"], "actions": t["actions"]} for t in core.scanner.techniques]
 
     # --- IaC ---------------------------------------------------------------------------------------------
 

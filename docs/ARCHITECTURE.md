@@ -138,6 +138,12 @@ The pass rate weights checks by severity: critical 10, high 5, medium 2, low 1. 
 
 An accepted risk (an exception) is taken out of the pass rate while it is valid. It does not remove the attack path: accepting a risk does not close the route. An exception always has a reason, an author and an end date, and the finding counts again once it ends.
 
+## Previewing a plan
+
+`plan.py` answers "what if these findings were fixed?" It takes the demo inventory, applies the change that belongs to each finding (`demo.FIXES`), runs the complete analysis in memory and compares the two states: score, findings, attack paths. Nothing is stored, and there is no second, simplified model that could disagree with the next scan. `tests/test_plan.py` checks that the preview and the scan after applying give the same result. The suggestions for a next fix are found the same way, one engine run per candidate.
+
+Only the demo can be previewed. For a finding in a real account the server answers 409 with the reason.
+
 ## Terraform scanner
 
 `scanner/` reads HCL without running Terraform, so it needs no providers, state or credentials. It resolves variables and defaults, locals, `count`, `for_each`, dynamic blocks, local modules, a set of pure functions and `aws_iam_policy_document`. Anything not computable is an unknown, and references between resources are kept, which is how a separate `aws_s3_bucket_public_access_block` finds its bucket.
@@ -158,6 +164,14 @@ The documented roles grant reads only. In addition, each SDK has a guard at its 
 - Roles are checked on the server: viewers read, analysts scan and manage exceptions, administrators manage users and accounts. Significant actions go to an audit log.
 - SentinelX forwarding, when configured, writes events to an outbox table and removes them after a 2xx answer. Delivery is at least once.
 
-## Frontend
+## Interfaces
 
-React and TypeScript without a component library, router or chart library. The architecture map places nodes in columns by layer and orders each column by the average position of its neighbours (the barycentre heuristic), which removes most line crossings. Severity is always shown as shape, colour and word. The critical, high and medium colours were checked for contrast and colour vision deficiency in both themes; low is a neutral grey by design.
+**App.** React and TypeScript without a component library, router or chart library. The address holds page, filters, selection and view; `localStorage` holds theme, density, the plan and saved views.
+
+`src/iso/layout.ts` computes the model: a terrace for each layer, a plot for each cloud, neighbours sorted by the average position of what they are linked to, and lines that run beside the tiles and never through them. It knows nothing about drawing. `src/iso/model.tsx` draws it as SVG, and the site builds a 3D scene from the same coordinates. The plan view places nodes in columns by layer with the barycentre heuristic.
+
+The server sends a strict content security policy: no inline scripts, no foreign hosts. The theme is set by a small file, `public/theme.js`, before the first paint.
+
+**Site.** A static Next.js export in `site/`. It imports the layout, the severity marks, the rule display and the colours from `frontend/src`. What it shows is recorded by `site/scripts/data.py` from the engine and the Terraform scanner. See [DESIGN.md](DESIGN.md).
+
+Severity is always shown as shape, colour and word.

@@ -2,7 +2,7 @@
 
 CloudShield is one process with one SQLite file. The server also serves the built frontend and calls the Terraform scanner binary, so there is nothing else to run.
 
-What has been tried: the local run, SIGTERM during a scan, restart with the same data, and backup and restore, all on macOS, and the container on linux/arm64 (health check, demo scan, restart, clean stop). The container has not been tried on linux/amd64. The CI workflow has a job that builds and starts it, but has not run yet.
+What has been tried: the local run, SIGTERM during a scan, restart with the same data, and backup and restore, all on macOS, and the container on linux/arm64 (health check, demo scan, restart, clean stop). The container has not been tried on linux/amd64, and not been rebuilt since the interface was redesigned. The CI workflow has a job that builds and starts it, but has not run yet.
 
 ## Local run
 
@@ -77,6 +77,10 @@ cp backup.db data/cloudshield.db
 ```
 
 Treat a backup like the live file. It holds the full configuration of your accounts, a list of their weaknesses, and password hashes.
+
+## The public site
+
+`site/` is separate from the app and optional. `npm run build` writes static files to `site/out`, which any web server or static host can serve. For a path below the domain, such as GitHub Pages, set `SITE_BASE=/cloudshield` for the build. It has not been deployed so far.
 
 ## Upgrade
 

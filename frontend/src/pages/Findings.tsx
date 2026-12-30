@@ -1,140 +1,81 @@
-import { useState } from 'react'
+import { useState, type FormEvent } from 'react'
 import { api, query } from '../api'
-import { controls, longDate, plural, PROVIDERS, refreshAll, setParams, SEVERITIES, shortDate, show, typeName, useApi, useDebounced, useRoute } from '../lib'
-import type { Finding, FindingDetail, Me } from '../types'
-import { Code, Empty, ErrorNote, Field, Link, Load, PageHead, Route, Search, Select, SeverityTag, Sheet, Status } from '../ui'
+import { useApp, useCan } from '../context'
+import { finding, openSel, plural, PROVIDERS, refreshAll, resource, setParams, SEVERITIES, shortDate, typeName, useApi, useCloud, useDebounced, useRoute } from '../lib'
+import type { Finding, PlanInfo } from '../types'
+import { DataTable, Dialog, Empty, ErrorNote, Field, Head, Load, Open, SavedViews, Search, Select, SeverityTag, Status, type Col, type Item } from '../ui'
 
-const PAGE = 50
-const CATEGORIES = ['compute', 'database', 'encryption', 'identity', 'logging', 'network', 'storage']
+const CATEGORIES = ['compute', 'database', 'encryption', 'identity', 'logging', 'network', 'storage'], RANK = { critical: 0, high: 1, medium: 2, low: 3 }
+const COLS: Col<Finding>[] = [
+  { key: 'severity', name: 'Severity', sort: (f) => RANK[f.severity], text: (f) => f.severity, cell: (f) => <SeverityTag level={f.severity} /> },
+  { key: 'title', name: 'Finding', sort: (f) => f.title, cell: (f) => <><Open sel={finding(f.id)}>{f.title}</Open><small className="only-sm">{f.name}</small></> },
+  { key: 'name', name: 'Resource', hide: 'sm', sort: (f) => f.name, cell: (f) => <>{f.name}<small>{typeName(f.type)}</small></> },
+  { key: 'cloud', name: 'Cloud', hide: 'md', sort: (f) => PROVIDERS[f.provider] ?? '', cell: (f) => PROVIDERS[f.provider] },
+  { key: 'since', name: 'Since', hide: 'md', sort: (f) => f.opened_at, cell: (f) => <span className="nowrap">{shortDate(f.opened_at)}</span> },
+  { key: 'status', name: 'Status', hide: 'md', sort: (f) => f.status, cell: (f) => <Status status={f.status === 'suppressed' ? 'accepted' : f.status} /> },
+]
 
-export function Findings({ me }: { me: Me }) {
-  const { params } = useRoute()
-  const get = (key: string) => params.get(key) ?? ''
-  const status = params.get('status') ?? 'open'
-  const page = Number(get('page')) || 0
-  const [text, setText] = useState(get('q'))
-  const q = useDebounced(text)
-  const list = useApi<{ total: number; items: Finding[] }>('/findings' + query({ status: status === 'all' ? '' : status, severity: get('severity'), provider: get('provider'), category: get('category'), policy: get('policy'), q, limit: PAGE, offset: page * PAGE }))
-  const filter = (key: string) => (value: string) => setParams({ [key]: value, page: undefined })
+export function Findings() {
+  const { params } = useRoute(), get = (k: string) => params.get(k) ?? '', cloud = useCloud(), status = params.get('status') ?? 'open'
+  const [text, setText] = useState(get('q')), q = useDebounced(text), [picked, setPicked] = useState(new Set<string>()), [accepting, setAccepting] = useState<Finding[] | null>(null)
+  const { plan, setPlan, say } = useApp(), analyst = useCan('analyst')
+  const list = useApi<{ total: number; items: Finding[] }>('/findings' + query({ status: status === 'all' ? '' : status, severity: get('severity'), provider: cloud, category: get('category'), policy: get('policy'), q, limit: 500 })), info = useApi<PlanInfo>('/plan')
+  const filter = (key: string) => (value: string) => { setPicked(new Set()); setParams({ [key]: value, page: undefined }) }
+  const can = new Set(info.data?.available.map((f) => f.id)), chosen = (list.data?.items ?? []).filter((f) => picked.has(f.id)), plannable = chosen.filter((f) => can.has(f.id) && !plan.includes(f.id))
+  const add = (ids: string[]) => { setPlan([...new Set([...plan, ...ids])]); say(`${plural(ids.length, 'finding')} added to the plan. Nothing has changed yet.`) }
+  const menu = (f: Finding): Item[] => [
+    { text: 'Open', run: () => openSel(finding(f.id)) }, { text: 'Open the resource', run: () => openSel(resource(f.account, f.uid)) },
+    { text: plan.includes(f.id) ? 'Remove from the plan' : 'Add to the plan', disabled: !can.has(f.id), run: () => (plan.includes(f.id) ? setPlan(plan.filter((x) => x !== f.id)) : add([f.id])) },
+    { text: 'Show all with this problem', run: () => setParams({ policy: f.policy, page: undefined }) },
+    ...(analyst && f.status === 'open' ? [{ text: 'Accept this risk', run: () => setAccepting([f]) }] : []),
+    { text: 'Copy the resource ID', run: () => void navigator.clipboard.writeText(f.uid).then(() => say('Copied.'), () => say('Copying was not allowed.')) },
+  ]
   return (
     <>
-      <PageHead title="Findings" lead="A finding closes only when a later scan sees the setting fixed." />
+      <Head title="Findings" lead="A finding closes only when a later scan sees the setting fixed." />
+      <SavedViews page="findings" standard={[['Open', ''], ['Serious', 'severity=critical'], ['Accepted', 'status=suppressed'], ['Resolved', 'status=resolved']]} />
       <div className="filters">
-        <Search label="Search" value={text} onChange={(v) => { setText(v); setParams({ q: v, page: undefined }) }} placeholder="Name, ID or policy" />
-        <Select label="Status" value={status} onChange={filter('status')} options={[['open', 'Open'], ['suppressed', 'Accepted risk'], ['resolved', 'Resolved'], ['all', 'All']]} />
+        <Search label="Search" value={text} onChange={(v) => { setText(v); setParams({ q: v, page: undefined }) }} placeholder="Name, ID or check" />
+        <Select label="Status" value={status} onChange={(v) => filter('status')(v === 'open' ? '' : v)} options={[['open', 'Open'], ['suppressed', 'Accepted risk'], ['resolved', 'Resolved'], ['all', 'All']]} />
         <Select label="Severity" value={get('severity')} onChange={filter('severity')} options={[['', 'Any'], ...SEVERITIES.map((s): [string, string] => [s, s])]} />
-        <Select label="Cloud" value={get('provider')} onChange={filter('provider')} options={[['', 'Any'], ...Object.entries(PROVIDERS)]} />
         <Select label="Area" value={get('category')} onChange={filter('category')} options={[['', 'Any'], ...CATEGORIES.map((c): [string, string] => [c, c])]} />
-        {get('policy') && <button className="quiet" onClick={() => setParams({ policy: undefined })}>Policy {get('policy')}: clear</button>}
+        {get('policy') && <button onClick={() => setParams({ policy: undefined })}>Only {get('policy')}: show all</button>}
       </div>
-      <Load from={list} rows={10}>{(d) => d.items.length === 0 ? <Empty title="No finding matches these filters">{status === 'open' && !q ? 'Nothing is open here.' : 'Try another status or a shorter search.'}</Empty> : (
-        <>
-          <div className="scroll"><table>
-            <caption>{plural(d.total, 'finding')}</caption>
-            <thead><tr><th>Severity</th><th>Finding</th><th>Resource</th><th>Cloud</th><th>Since</th><th>Status</th></tr></thead>
-            <tbody>{d.items.map((f) => (
-              <tr key={f.id}>
-                <td><SeverityTag level={f.severity} /></td>
-                <td><button className="row-link" onClick={() => setParams({ id: f.id })}>{f.title}</button></td>
-                <td><b>{f.name}</b><br /><small>{typeName(f.type)}</small></td>
-                <td>{PROVIDERS[f.provider]}</td><td className="nowrap">{shortDate(f.opened_at)}</td><td><Status status={f.status === 'suppressed' ? 'accepted' : f.status} /></td>
-              </tr>
-            ))}</tbody>
-          </table></div>
-          <Pager page={page} total={d.total} size={PAGE} />
-        </>
+      <Load from={list} rows={10}>{(d) => d.items.length === 0 ? <Empty title="No finding matches">{status === 'open' && !q ? 'Nothing is open here.' : 'Try another status or a shorter search.'}</Empty> : (
+        <DataTable rows={d.items} cols={COLS} id={(f) => f.id} sel={(f) => finding(f.id)} menu={menu} file="cloudshield-findings" caption={<>{plural(d.total, 'finding')}{d.total > d.items.length && `, the first ${d.items.length} are shown`}</>}
+          pick={analyst ? { set: picked, onChange: setPicked, can: (f) => f.status === 'open', label: (f) => `${f.title}, ${f.name}` } : undefined} />
       )}</Load>
-      {get('id') && <FindingSheet key={get('id')} id={get('id')} me={me} />}
-    </>
-  )
-}
-
-export function Pager({ page, total, size }: { page: number; total: number; size: number }) {
-  if (total <= size) return null
-  return (
-    <div className="pager">
-      <button disabled={page === 0} onClick={() => setParams({ page: page > 1 ? String(page - 1) : undefined })}>Previous</button>
-      <span>{page * size + 1} to {Math.min(total, (page + 1) * size)} of {total}</span>
-      <button disabled={(page + 1) * size >= total} onClick={() => setParams({ page: String(page + 1) })}>Next</button>
-    </div>
-  )
-}
-
-function FindingSheet({ id, me }: { id: string; me: Me }) {
-  const finding = useApi<FindingDetail>(`/findings/${encodeURIComponent(id)}`)
-  const close = () => setParams({ id: undefined })
-  return <Sheet title={finding.data?.title ?? 'Finding'} onClose={close}><Load from={finding}>{(f) => <Detail f={f} me={me} />}</Load></Sheet>
-}
-
-const OPERATORS: Record<string, string> = { eq: '', ne: 'not', gt: 'more than', gte: 'at least', lt: 'less than', lte: 'at most', in: 'one of', not_in: 'none of', contains: 'contains', not_contains: 'must not contain' }
-
-/** "gte 7" in the policy language becomes "at least 7". */
-function expectation(rule: string) {
-  const [operator = '', ...rest] = rule.split(' ')
-  const value = rest.join(' ').replace(/^(True|False|None)$/, (word) => (word === 'None' ? 'none' : word.toLowerCase()))
-  if (operator === 'empty') return value === 'true' ? 'empty' : 'not empty'
-  return `${OPERATORS[operator] ?? operator} ${value}`.trim()
-}
-
-function Detail({ f, me }: { f: FindingDetail; me: Me }) {
-  const [note, setNote] = useState<string>()
-  const [error, setError] = useState<string>()
-  const [accepting, setAccepting] = useState(false)
-  const p = f.policy_detail
-  const canAct = me.role !== 'viewer' && f.status !== 'resolved'
-  const simulate = async () => {
-    setError(undefined)
-    try {
-      setNote((await api<{ note: string }>(`/findings/${f.id}/simulate-fix`, { method: 'POST' })).note)
-    } catch (e) { setError((e as Error).message) }
-  }
-  return (
-    <>
-      <p className="facts"><SeverityTag level={f.severity} /><Status status={f.status === 'suppressed' ? 'accepted' : f.status} /><span>{f.policy}</span>{controls(p?.frameworks) && <span>{controls(p?.frameworks)}</span>}</p>
-      <p><Link to={`/inventory?account=${f.account}&uid=${encodeURIComponent(f.uid)}`}><b>{f.name}</b></Link> <span className="muted">{typeName(f.type)}, {f.region}, account {f.account_id}</span><br /><code className="uid">{f.uid}</code></p>
-      {f.exception && <p className="callout">Accepted until {shortDate(f.exception.expires_at)} by {f.exception.created_by}: {f.exception.reason}</p>}
-      <h3>Why it matters</h3><p>{p?.rationale}</p>
-      <h3>{f.status === 'resolved' ? 'What the last failing scan saw' : 'What the scan saw'}</h3>
-      <table className="plain"><thead><tr><th>Setting</th><th>Value</th><th>Expected</th></tr></thead><tbody>
-        {f.evidence.map((e, i) => <tr key={i}><td><code>{e.path}</code></td><td><code>{show(e.actual)}</code></td><td><code>{expectation(e.expected.replace(e.path, '').trim())}</code></td></tr>)}
-      </tbody></table>
-      {f.attack_paths.length > 0 && <><h3>Attack paths through this resource</h3><ul className="route-list">{f.attack_paths.slice(0, 3).map((a) => <li key={a.id}><span className={`path-score ${a.level}`}><b>{a.score}</b>{a.level}</span><Route path={a} compact /></li>)}</ul></>}
-      {p && <>
-        <h3>How to fix it</h3><p>{p.remediation.summary}</p>
-        <p className="note">CloudShield only shows these commands. It never runs them. Replace the names in capitals.</p>
-        {p.remediation.cli && <Code label="Command line" text={p.remediation.cli} />}
-        {p.remediation.terraform && <Code label="Terraform" text={p.remediation.terraform} />}
-      </>}
-      {canAct && (
-        <div className="act">
-          {f.can_simulate_fix && !note && <button className="primary" onClick={simulate}>Apply this fix to the demo data</button>}
-          {f.status === 'open' && !accepting && <button onClick={() => setAccepting(true)}>Accept this risk</button>}
+      {chosen.length > 0 && (
+        <div className="bulk" role="region" aria-label="Selected findings"><b>{chosen.length} selected</b>
+          <button className="primary" disabled={!plannable.length} title={plannable.length ? undefined : 'No simulated fix exists for these, or they are planned already'} onClick={() => { add(plannable.map((f) => f.id)); setPicked(new Set()) }}>Add {plannable.length || ''} to the plan</button>
+          <button onClick={() => setAccepting(chosen)}>Accept the risk</button><button className="quiet" onClick={() => setPicked(new Set())}>Clear</button>
         </div>
       )}
-      {note && <p className="callout" role="status">{note}</p>}
-      {error && <ErrorNote>{error}</ErrorNote>}
-      {accepting && <Accept f={f} done={() => { setAccepting(false); refreshAll() }} />}
-      <h3>History</h3>
-      <ul className="rows">{f.events.map((e, i) => <li key={i}><span><span className={`event ${e.event}`}>{e.event}</span> {e.reason}</span><span className="muted">scan {e.scan}, {longDate(e.at)}</span></li>)}</ul>
+      {accepting && <AcceptMany list={accepting} close={() => { setAccepting(null); setPicked(new Set()) }} />}
     </>
   )
 }
 
-function Accept({ f, done }: { f: FindingDetail; done: () => void }) {
-  const [error, setError] = useState<string>()
+function AcceptMany({ list, close }: { list: Finding[]; close: () => void }) {
+  const [error, setError] = useState<string>(), [busy, setBusy] = useState(false), { say } = useApp()
+  const submit = async (e: FormEvent<HTMLFormElement>) => {
+    e.preventDefault()
+    const form = new FormData(e.currentTarget), made: number[] = [], undo = async () => { for (const id of made) await api(`/exceptions/${id}`, { method: 'DELETE' }); refreshAll() }
+    setBusy(true); setError(undefined)
+    try {
+      for (const f of list) made.push((await api<{ id: number }>('/exceptions', { body: { policy: f.policy, resource_pattern: f.uid, reason: form.get('reason'), days: Number(form.get('days')) } })).id)
+      close(); refreshAll(); say(`${plural(made.length, 'risk')} accepted for ${String(form.get('days'))} days.`, undo)
+    } catch (problem) { if (made.length) await undo().catch(() => {}); setError(`${(problem as Error).message} Nothing was accepted.`); setBusy(false) }
+  }
   return (
-    <form className="inline-form" onSubmit={async (e) => {
-      e.preventDefault()
-      const form = new FormData(e.currentTarget)
-      try {
-        await api('/exceptions', { body: { policy: f.policy, resource_pattern: f.uid, reason: form.get('reason'), days: Number(form.get('days')) } })
-        done()
-      } catch (problem) { setError((problem as Error).message) }
-    }}>
-      <Field label="Reason" hint="At least 10 characters. It appears in the compliance report.">{(p) => <textarea {...p} name="reason" minLength={10} maxLength={500} required rows={2} />}</Field>
-      <Field label="Valid for (days)">{(p) => <input {...p} name="days" type="number" min={1} max={365} defaultValue={30} required />}</Field>
-      {error && <ErrorNote>{error}</ErrorNote>}
-      <div className="act"><button className="primary">Accept until then</button></div>
-    </form>
+    <Dialog title={list.length === 1 ? 'Accept this risk' : `Accept ${list.length} risks`} onClose={close}>
+      <p>The {list.length === 1 ? 'finding stops' : 'findings stop'} counting until the end date. An attack path stays open, because signing off a risk stops nobody from using it.</p>
+      <form className="inline-form" onSubmit={submit}>
+        <Field label="Reason" hint="At least 10 characters. It appears in the compliance report.">{(p) => <textarea {...p} name="reason" minLength={10} maxLength={500} required rows={3} autoFocus />}</Field>
+        <Field label="Valid for (days)">{(p) => <input {...p} name="days" type="number" min={1} max={365} defaultValue={30} required />}</Field>
+        {error && <ErrorNote>{error}</ErrorNote>}
+        <div className="act"><button className="primary" disabled={busy}>{busy ? 'Saving' : 'Accept until then'}</button><button type="button" onClick={close}>Cancel</button></div>
+      </form>
+    </Dialog>
   )
 }

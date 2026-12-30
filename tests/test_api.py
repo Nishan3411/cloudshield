@@ -70,7 +70,7 @@ def test_every_endpoint_but_two_needs_a_session(app):
     assert seen > 25
 
 
-ANALYST_ONLY = [("POST", "/api/v1/scans", None), ("POST", "/api/v1/demo/reset", None), ("POST", "/api/v1/findings/x/simulate-fix", None), ("POST", "/api/v1/iac/scan", {"files": {"a.tf": ""}}), ("POST", "/api/v1/exceptions", {}), ("DELETE", "/api/v1/exceptions/1", None)]
+ANALYST_ONLY = [("POST", "/api/v1/scans", None), ("POST", "/api/v1/demo/reset", None), ("POST", "/api/v1/findings/x/simulate-fix", None), ("DELETE", "/api/v1/findings/x/simulate-fix", None), ("POST", "/api/v1/plan/apply", {"findings": []}), ("POST", "/api/v1/iac/scan", {"files": {"a.tf": ""}}), ("POST", "/api/v1/exceptions", {}), ("DELETE", "/api/v1/exceptions/1", None)]
 ADMIN_ONLY = [("GET", "/api/v1/users", None), ("POST", "/api/v1/users", {}), ("PATCH", "/api/v1/users/1", {}), ("GET", "/api/v1/audit", None), ("POST", "/api/v1/accounts", {}), ("DELETE", "/api/v1/accounts/1", None)]
 
 

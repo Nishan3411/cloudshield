@@ -14,7 +14,7 @@ The process that assumes the AWS role also needs `sts:AssumeRole` on that role's
 
 ## Connecting an account
 
-Live collection is off by default. Start with `CLOUDSHIELD_ENABLE_LIVE=true` and give the process credentials the way each SDK expects (an instance role, a workload identity, or a named profile). Then add the account under Settings. CloudShield stores references only, such as a role ARN, profile name, subscription or project. It never stores a key.
+Live collection is off by default. Start with `CLOUDSHIELD_ENABLE_LIVE=true` and give the process credentials the way each SDK expects (an instance role, a workload identity, or a named profile). Then add the account under Cloud accounts. CloudShield stores references only, such as a role ARN, profile name, subscription or project. It never stores a key.
 
 ## The guard in the process
 

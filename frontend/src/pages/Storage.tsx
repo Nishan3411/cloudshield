@@ -1,6 +1,7 @@
-import { plural, PROVIDERS, useApi } from '../lib'
+import { Glyph } from '../iso/glyphs'
+import { plural, PROVIDERS, resource, setParams, useApi, useCloud, useRoute } from '../lib'
 import type { StorageRow } from '../types'
-import { Empty, Link, Load, PageHead } from '../ui'
+import { DataTable, Empty, Head, Load, Open, Select, type Col } from '../ui'
 
 const Yes = ({ value, good = 'on', bad = 'off' }: { value: unknown; good?: string; bad?: string }) =>
   value === true ? <span className="ok">{good}</span> : value === false ? <span className="bad">{bad}</span> : value === null || value === undefined ? <span className="muted">n/a</span> : <span className="muted">not readable</span>
@@ -16,25 +17,28 @@ function Exposure({ row }: { row: StorageRow }) {
   return <span><b>Private</b>{e.blocked_grants?.length ? <small>a public {e.blocked_grants.join(' and ')} is blocked</small> : null}</span>
 }
 
+const words = (v: unknown) => (v === true ? 'yes' : v === false ? 'no' : v === null || v === undefined ? '' : typeof v === 'string' ? v : 'not readable')
+const COLS: Col<StorageRow>[] = [
+  { key: 'name', name: 'Name', sort: (r) => r.name, cell: (r) => <span className="with-glyph"><Glyph kind="aws.s3.bucket" /><span><Open sel={resource(r.account, r.uid)}>{r.name}</Open><small>{PROVIDERS[r.provider]}, {r.region}</small></span></span> },
+  { key: 'exposure', name: 'Exposure', sort: (r) => (r.exposure.public === true ? 0 : r.exposure.public ? 1 : 2), text: (r) => (r.exposure.public === true ? 'public' : r.exposure.public ? 'not readable' : 'private'), cell: (r) => <Exposure row={r} /> },
+  { key: 'sensitivity', name: 'Sensitivity', hide: 'sm', sort: (r) => r.sensitivity, cell: (r) => <><span className="meter" aria-hidden="true"><i style={{ width: `${r.sensitivity * 100}%` }} /></span> {Math.round(r.sensitivity * 100)}%<small>{r.sensitivity_reason}</small></> },
+  { key: 'guard', name: 'Public access guard', hide: 'md', text: (r) => words(r.guard), cell: (r) => <Yes value={r.guard} /> },
+  { key: 'tls', name: 'TLS only', hide: 'md', text: (r) => words(r.tls_only), cell: (r) => <Yes value={r.tls_only} good="required" bad="not required" /> },
+  { key: 'encryption', name: 'Encryption', hide: 'md', text: (r) => r.encryption ?? 'none', cell: (r) => r.encryption ?? 'none' },
+  { key: 'recovery', name: 'Recovery', hide: 'md', text: (r) => words(r.versioning), cell: (r) => <Yes value={r.versioning} /> },
+  { key: 'log', name: 'Access log', hide: 'md', text: (r) => words(r.logging), cell: (r) => <Yes value={r.logging} /> },
+]
+
 export function Storage() {
-  const rows = useApi<StorageRow[]>('/storage')
+  const rows = useApi<StorageRow[]>('/storage'), cloud = useCloud(), { params } = useRoute(), only = params.get('exposure') ?? ''
   return (
     <>
-      <PageHead title="Storage" lead="Whether anyone on the internet can get in, after access lists, policies and blocks are combined." />
-      <Load from={rows} rows={10}>{(all) => all.length === 0 ? <Empty title="No storage was found">Buckets and storage accounts appear here after a scan.</Empty> : (
-        <div className="scroll"><table>
-          <caption>{plural(all.length, 'store')}, {all.filter((r) => r.exposure.public === true).length} public</caption>
-          <thead><tr><th>Name</th><th>Exposure</th><th>Sensitivity</th><th>Public access guard</th><th>TLS only</th><th>Encryption</th><th>Recovery</th><th>Access log</th></tr></thead>
-          <tbody>{all.map((r) => (
-            <tr key={r.uid} className={r.exposure.public === true ? 'exposed-row' : undefined}>
-              <td><Link to={`/inventory?account=${r.account}&uid=${encodeURIComponent(r.uid)}`}><b>{r.name}</b></Link><br /><small>{PROVIDERS[r.provider]}, {r.region}</small></td>
-              <td><Exposure row={r} /></td>
-              <td><span className="meter" title={r.sensitivity_reason}><i style={{ width: `${r.sensitivity * 100}%` }} /></span> {Math.round(r.sensitivity * 100)}%<br /><small>{r.sensitivity_reason}</small></td>
-              <td><Yes value={r.guard} /></td><td><Yes value={r.tls_only} good="required" bad="not required" /></td><td>{r.encryption ?? 'none'}</td><td><Yes value={r.versioning} /></td><td><Yes value={r.logging} /></td>
-            </tr>
-          ))}</tbody>
-        </table></div>
-      )}</Load>
+      <Head title="Storage" lead="Whether anyone on the internet can get in, after access lists, policies and blocks are combined." />
+      <div className="filters"><Select label="Exposure" value={only} onChange={(v) => setParams({ exposure: v, page: undefined })} options={[['', 'All'], ['public', 'Public'], ['private', 'Private']]} /></div>
+      <Load from={rows} rows={10}>{(every) => {
+        const all = every.filter((r) => (!cloud || r.provider === cloud) && (!only || (r.exposure.public === true) === (only === 'public')))
+        return all.length === 0 ? <Empty title="No storage was found">{every.length ? 'Change the filters.' : 'Buckets and storage accounts appear here after a scan.'}</Empty> : <DataTable rows={all} cols={COLS} id={(r) => r.uid} sel={(r) => resource(r.account, r.uid)} file="cloudshield-storage" caption={`${plural(all.length, 'store')}, ${all.filter((r) => r.exposure.public === true).length} public`} />
+      }}</Load>
       <p className="note">Recovery means object versioning on AWS and Google Cloud and soft delete on Azure. Sensitivity comes from tags first and from the name when there is no tag. File contents are never read.</p>
     </>
   )

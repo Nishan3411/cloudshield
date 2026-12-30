@@ -2,7 +2,9 @@
 
 Finds the misconfigurations in AWS, Azure and Google Cloud that together open a way to your data, and stops the same mistakes in Terraform before they are deployed.
 
-![Overview: a security score of 58.2, down 9.6 after a bucket became public, with the likeliest ways to sensitive data](docs/images/overview.png)
+![The public site: a white model of three clouds with 18 red lines from the internet to blue data stores](docs/images/site.png)
+
+*The public site. The model is the demo company as the engine sees it.*
 
 A cloud account usually fails dozens of checks, and a flat list of them does not say which matter. CloudShield builds a graph of the account (network, compute, identities, data) and looks for complete routes from the internet to something sensitive. An open port on an empty test machine and an open port on a machine whose role can read customer documents are the same finding in a checklist. Here they are far apart.
 
@@ -26,8 +28,8 @@ make run     # http://127.0.0.1:7500
 
 The first start prints a password for the user `admin`. From a fresh clone it took about ten seconds to appear. Then:
 
-1. Open **Findings** and pick "S3 bucket is readable or listable by anyone".
-2. Read why it matters and how to fix it, then choose **Apply this fix to the demo data**. This changes the invented inventory only.
+1. On the overview, choose **Look at it**. The finding "S3 bucket is readable or listable by anyone" opens, with the reason, the evidence and the fix.
+2. Choose **Add to the plan** and open **Remediation**. It shows the result before anything changes. **Apply to the demo** then changes the invented inventory only.
 3. Press **Run scan**. The finding resolves and the score rises from 58.2 to 67.3.
 
 ## What it does
@@ -39,21 +41,24 @@ The first start prints a password for the user `admin`. From a fresh clone it to
 | Storage | Decides whether a bucket is public from ACL, policy, ownership and both levels of public access block together. Also encryption, versioning and logging. |
 | Identities (AWS) | Who can read, write or administer which data store; 21 privilege escalation techniques and the chains they form; a form to ask "can this role do that?" |
 | Attack paths | The likeliest route from each internet entry point to each sensitive store, and the single steps that break the most routes |
-| Map | Interactive graph of the account, by layer, usable with mouse or keyboard |
-| Score | Trend over time and the differences between two scans |
+| Resource graph | The account as a model, a plan or a list, with zoom, groups and filters, usable with mouse or keyboard |
+| Remediation | Collect fixes in a plan and see the new score, findings and paths before applying it (demo only), with a runbook of commands |
+| Changes | What differs between any two scans |
+| Score | Trend over time |
 | Terraform | HCL and plan JSON, findings with file and line, SARIF, exit codes for CI, inline exceptions with an end date |
 | Exceptions | Accepted risks with a reason, an author and an expiry date |
 | Reports | HTML, PDF and CSV |
 | Access | Viewer, analyst and administrator roles, audit log |
 | Forwarding | Optional delivery of new and resolved findings to a SentinelX server. Off by default. The tests use a fake receiver; it was also run once against a real SentinelX. |
 
-Fixes are shown and never executed.
+Fixes are shown and never executed. Only the invented demo inventory can be changed from the app.
 
 | | |
 |---|---|
-| ![Architecture map with attack steps in red](docs/images/map.png) | ![A finding with its attack paths and fix](docs/images/finding.png) |
+| ![Overview: a security score of 58.2, down 9.6 after a bucket became public](docs/images/overview.png) | ![A plan with three fixes: score 68.5, 5 of 18 paths left](docs/images/remediation.png) |
+| ![Resource graph with attack steps in red](docs/images/graph.png) | ![A finding with its attack paths and fix](docs/images/finding.png) |
 | ![Attack paths and where to cut them](docs/images/paths.png) | ![Terraform check with marked lines](docs/images/terraform.png) |
-| ![Which identity can reach which data](docs/images/identities.png) | ![Dark theme](docs/images/dark-overview.png) |
+| ![Which identity can reach which data](docs/images/identities.png) | ![Resource graph in the dark theme](docs/images/dark-graph.png) |
 
 ## Architecture
 
@@ -82,7 +87,7 @@ flowchart LR
     api -.->|optional| sx[SentinelX]
 ```
 
-One Python process serves the API and the built frontend, with one SQLite file for state. [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) covers the engine, the scoring formulas and the likelihood behind each attack step.
+One Python process serves the API and the built frontend, with one SQLite file for state. [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) covers the engine, the scoring formulas and the likelihood behind each attack step. [docs/DESIGN.md](docs/DESIGN.md) explains the two interfaces.
 
 ## Checking Terraform in CI
 
@@ -153,9 +158,12 @@ Measured on 30 December 2026 on a MacBook with an Apple M5 and 16 GB, macOS 26.6
 
 ```sh
 make test    # ruff, tsc, pytest, go vet, go test -race
+make check   # app and site in a real browser, on fresh demo data
 ```
 
-- 503 Python tests pass. They include property tests for the logic and the score, every policy example, and end-to-end tests that start the real server: scan, public bucket flagged, fix shown, fixed configuration, rescan resolves it and the score rises. Others stop the server in the middle of a scan, restart it on the same data, and run a full collection against a moto server.
+- 514 Python tests pass. They include property tests for the logic and the score, every policy example, and end-to-end tests that start the real server: scan, public bucket flagged, fix shown, fixed configuration, rescan resolves it and the score rises. Others stop the server in the middle of a scan, restart it on the same data, and run a full collection against a moto server.
+- A scripted browser opens 30 views of the app at 11 sizes in both themes, applies the axe rules for WCAG 2.2 AA and carries out 14 tasks. It finds no problems. The site has the same kind of check.
+- The site scores 95 to 100 for performance in Lighthouse on a simulated phone, 95 to 98 when the graphics driver has not seen its shaders before, and 100 in the other three categories. While scrolling, 95 percent of frames take 16.8 ms or less, on this MacBook and at phone size.
 - The Go tests pass with the race detector. They run the same policy examples, and check that the Terraform fix of each check passes that check.
 
 **Scan time** (`make bench`), for 10,000 synthetic AWS resources, 23,900 checks and a graph of 17,888 edges:
@@ -173,19 +181,32 @@ This covers analysis and storage only, not the time cloud APIs take to answer, w
 backend/cloudshield/   collectors, analysis, graph, risk, API
 policies/              checks and escalation techniques as YAML, shared test vectors
 scanner/               Terraform scanner in Go
-frontend/              React and TypeScript
+frontend/              the app: React and TypeScript
+site/                  the public site: Next.js static export, three.js
 demo/terraform/        an insecure example and its fixed version
 tests/                 Python tests, including end to end
-docs/                  architecture, deployment, permissions
+docs/                  architecture, design, deployment, permissions
 ```
+
+## The public site
+
+A static export that needs no server. It uses the layout, colours and model of the app, so install both:
+
+```sh
+(cd frontend && npm ci) && cd site && npm ci
+npm run dev        # http://127.0.0.1:7503
+npm run build      # static files in site/out
+```
+
+`make site-data` records the model and all numbers again from the engine. The site is not published anywhere yet.
 
 ## Limitations
 
 **Not verified against reality**
 
 - No real AWS, Azure or Google Cloud account was ever scanned. Azure and Google responses in the tests were written by hand from the API documentation, and so was the Terraform plan file. The Azure and Google roles have not been tried.
-- The CI workflow has never run, and the container has only run on linux/arm64.
-- The frontend has no automated tests. It was checked with a scripted browser that opened every finding and resource of the demo.
+- The CI workflow has never run. The container ran on linux/arm64 with an earlier version of the interface and has not been rebuilt since.
+- The interfaces were checked in Chromium only, and not with a screen reader.
 
 **Analysis**
 
@@ -209,7 +230,7 @@ docs/                  architecture, deployment, permissions
 - A first scan of a real test account in each cloud, and corrections from what it shows
 - Service control policies and KMS key policies in the access evaluation
 - Permission-level evaluation for Azure and Google Cloud
-- Browser tests in CI
+- Tests in Firefox and Safari, and with a screen reader
 
 ## Licence
 
