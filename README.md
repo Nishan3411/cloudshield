@@ -162,10 +162,10 @@ make test    # ruff, tsc, pytest, go vet, go test -race
 
 | | Three consecutive runs |
 |---|---|
-| First scan | 1.80 s, 1.78 s, 1.66 s |
-| Rescan, median of 5 | 1.71 s, 1.60 s, 1.37 s |
+| First scan | 1.29 s, 1.27 s, 1.28 s |
+| Rescan, median of 5 | 1.17 s, 1.18 s, 1.19 s |
 
-This covers analysis and storage only, not the time cloud APIs take to answer, which would dominate a real scan. Other jobs were running (load average about 10). In an earlier run with more competition for the machine, the first scan took 15.1 s and the median rescan 4.1 s. Most of the analysis time goes to the access matrix, which grows with identities times data stores.
+This covers analysis and storage only, not the time cloud APIs take to answer, which would dominate a real scan. Nothing else heavy was running. On a heavily loaded machine, an earlier first scan took 15.1 s and the median rescan 4.1 s. Most of the analysis time goes to the access matrix, which grows with identities times data stores.
 
 ## Project layout
 
