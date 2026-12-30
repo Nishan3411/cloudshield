@@ -136,7 +136,7 @@ Off by default, so CloudShield does not look for credentials on your machine. Th
 
 ## Deployment
 
-[docs/DEPLOYMENT.md](docs/DEPLOYMENT.md) covers settings, TLS, backup and restore, upgrades, and what to do before real use. The `Dockerfile` and `docker-compose.yml` are **not yet built or tested**, because the development machine has no Docker.
+[docs/DEPLOYMENT.md](docs/DEPLOYMENT.md) covers settings, TLS, backup and restore, upgrades, and what to do before real use. The container was built and run on linux/arm64 (health check, sign-in required, demo scan, restart, clean stop) and has not been tried on linux/amd64.
 
 ## Design decisions
 
@@ -184,7 +184,7 @@ docs/                  architecture, deployment, permissions
 **Not verified against reality**
 
 - No real AWS, Azure or Google Cloud account was ever scanned. Azure and Google responses in the tests were written by hand from the API documentation, and so was the Terraform plan file. The Azure and Google roles have not been tried.
-- The container files and the CI workflow have never run.
+- The CI workflow has never run, and the container has only run on linux/arm64.
 - The frontend has no automated tests. It was checked with a scripted browser that opened every finding and resource of the demo.
 
 **Analysis**

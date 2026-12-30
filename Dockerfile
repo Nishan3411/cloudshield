@@ -1,4 +1,4 @@
-# Not yet built or tested: the machine this was written on has no Docker.
+# Built and run once with Docker 29.5 on linux/arm64 (Colima), 30 December 2026.
 # The commands in each stage are the same ones the Makefile runs.
 
 FROM golang:1.27.5-trixie@sha256:9e90ede802d84ae4c908cea5ebd9751386bd5c925d94e51c45b38844341e4e50 AS scanner

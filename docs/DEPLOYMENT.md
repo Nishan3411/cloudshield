@@ -2,7 +2,7 @@
 
 CloudShield is one process with one SQLite file. The server also serves the built frontend and calls the Terraform scanner binary, so there is nothing else to run.
 
-What has been tried: the local run, SIGTERM during a scan, restart with the same data, and backup and restore, all on macOS. **The Dockerfile and `docker-compose.yml` have not been built or run**, because the development machine has no Docker. The CI workflow has a job that builds and starts the container, but the repository has not been pushed, so that has not run either.
+What has been tried: the local run, SIGTERM during a scan, restart with the same data, and backup and restore, all on macOS, and the container on linux/arm64 (health check, demo scan, restart, clean stop). The container has not been tried on linux/amd64. The CI workflow has a job that builds and starts it, but has not run yet.
 
 ## Local run
 
@@ -30,7 +30,7 @@ Everything is an environment variable, listed with its default in [`.env.example
 | `CLOUDSHIELD_SECURE_COOKIE` | `false` | Set to `true` behind HTTPS |
 | `FORWARDED_ALLOW_IPS` | `127.0.0.1` | Proxy addresses whose `X-Forwarded-For` is trusted |
 
-## Container run (not yet built or tested)
+## Container run
 
 ```sh
 cp .env.example .env      # then edit
