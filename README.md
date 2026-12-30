@@ -45,7 +45,7 @@ The first start prints a password for the user `admin`. From a fresh clone it to
 | Exceptions | Accepted risks with a reason, an author and an expiry date |
 | Reports | HTML, PDF and CSV |
 | Access | Viewer, analyst and administrator roles, audit log |
-| Forwarding | Optional delivery of new and resolved findings to a SentinelX server. Off by default; tested against a fake receiver only. |
+| Forwarding | Optional delivery of new and resolved findings to a SentinelX server. Off by default. The tests use a fake receiver; it was also run once against a real SentinelX. |
 
 Fixes are shown and never executed.
 
